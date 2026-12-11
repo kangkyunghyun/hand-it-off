@@ -68,7 +68,7 @@ fake ''
 
 # the adapter may add tab-separated key=value fields to the reply line; the core keeps them, with the size of the
 # saved result, in outbox/<id>.read, written before .done
-fake "read) printf 'reply\tmessages=3\tmessage=Claude, 1 of 3\tmessage=Claude, 3 of 3\n[result:%s]\nl\xc3\xa9ger\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
+fake "read) printf 'reply\tmessages=3\tmessage=Claude, 1 of 3\tmessage=Claude, 3 of 3\n[result:%s]\nl\303\251ger\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
 run ask rf1 5 1 <<<"x"
 [ "$code" = 0 ] && [ "$(cat "$W/outbox/rf1.md")" = léger ] || fail "reply with fields: $code $out"; ok
 [ "$(cat "$W/outbox/rf1.read")" = "$(printf 'messages=3\nmessage=Claude, 1 of 3\nmessage=Claude, 3 of 3\nchars=5\nlines=1')" ] || fail "read record: $(cat "$W/outbox/rf1.read")"; ok
