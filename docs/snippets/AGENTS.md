@@ -1,0 +1,12 @@
+<!-- hand-it-off: paste this block into AGENTS.md, GEMINI.md, CLAUDE.md, or your agent's instruction file.
+     Use it for agents that do not load SKILL.md skills. Requires the hand-it-off command on PATH
+     (./install.sh --bin) or the full path to skills/hand-it-off/scripts/hand-it-off.sh. -->
+
+## Handing tasks to an agent app (hand-it-off)
+
+When the user asks to hand a task off to an agent app on this Mac (for example "ask Duet", "hand this to Duet"):
+
+1. Write the request as plain, self-contained text: the task, the scope, and the shape of the result. Send only what the user asked to hand off.
+2. Run `hand-it-off ask --app duet` with the request on standard input. It can take minutes; run it in the background if you can.
+3. Exit code 0: the result is printed and saved under `~/.local/share/hand-it-off/outbox/<id>.md`; summarize it with the path and keep source URLs. 1: the app could not do it; tell the user why. 2: follow the printed next step. 3: timeout; run `hand-it-off wait <id>` later.
+4. Never type into the app yourself, and never use the user's main conversation in the app. Run `hand-it-off help` for all commands.

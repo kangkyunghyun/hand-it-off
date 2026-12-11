@@ -46,7 +46,12 @@ WORKDIR=$(setting WORKDIR "$HOME/.local/share/$NAME")
 BUSY_WAIT=$(setting BUSY_WAIT 300)
 BUSY_POLL=$(setting BUSY_POLL 5)
 APP=$(setting APP duet)
-here=$(cd "$(dirname "$0")" && pwd -P)
+src=$0   # follow symlinks (for example ~/.local/bin/hand-it-off) to find the adapters next to the real script
+while [ -L "$src" ]; do
+  d=$(cd "$(dirname "$src")" && pwd -P); src=$(readlink "$src")
+  case $src in /*) ;; *) src="$d/$src" ;; esac
+done
+here=$(cd "$(dirname "$src")" && pwd -P)
 # Only adapters bundled in this checkout are loaded: never from PATH, a setting, or a user folder.
 ADAPTERS=$(cd "$here/../adapters" 2>/dev/null && pwd -P || echo "$here/../adapters")   # missing: no app loads
 IN="$WORKDIR/inbox"; OUT="$WORKDIR/outbox"
@@ -294,7 +299,7 @@ usage() {
   cat <<EOF
 $NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; not affiliated with any app vendor.
 
-  $NAME.sh check                          check the app, its dedicated window, and the settings
+  $NAME check                          check the app, its dedicated window, and the settings
   $NAME.sh init                           create the work folder
   $NAME.sh open                           open the app's dedicated window if it is missing
   $NAME.sh ask [id|-] [limit] [interval]  new + post + wait; the request comes on standard input

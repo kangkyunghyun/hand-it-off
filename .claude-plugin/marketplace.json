@@ -1,0 +1,13 @@
+{
+  "name": "hand-it-off",
+  "description": "Unofficial. Hand tasks from your coding agent to personal agent apps on macOS (Claude Duet now, more later).",
+  "owner": { "name": "kangkyunghyun", "url": "https://github.com/kangkyunghyun" },
+  "plugins": [
+    {
+      "name": "hand-it-off",
+      "source": "./",
+      "description": "Hand a task to an agent app on this Mac (Claude Duet now) and bring back its reply. Unofficial, macOS only.",
+      "version": "0.1.0"
+    }
+  ]
+}
