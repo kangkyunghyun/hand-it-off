@@ -25,15 +25,15 @@ check "count one old" 1 "s's bubbleCount({$old, $other}, $R)"
 check "count two" 2 "s's bubbleCount({$old, {\"\", \"[hand-it-off request t-1]\"}}, $R)"
 
 # after the press: the input is empty again -> sent
-check "input cleared" sent "s's pressedResult(\"\", 1, 1)"
-check "input missing value" sent "s's pressedResult(missing value, -1, -1)"
+check "input cleared" by=input-cleared "s's pressedResult(\"\", 1, 1)"
+check "input missing value" by=input-cleared "s's pressedResult(missing value, -1, -1)"
 # an older message with the same marker was already there (baseline 1) and the send failed (input still holds the
 # text): no new message, so it is not sent
 check "old bubble, send failed" "" "s's pressedResult(\"[hand-it-off request t-1] ...\", 1, 1)"
 check "old bubble, input unreadable" "" "s's pressedResult(\"?\", 1, 1)"
 # one more message with the marker than before the press -> sent
-check "new bubble" sent "s's pressedResult(\"[hand-it-off request t-1] ...\", 1, 2)"
-check "first bubble" sent "s's pressedResult(\"?\", 0, 1)"
+check "new bubble" by=new-message "s's pressedResult(\"[hand-it-off request t-1] ...\", 1, 2)"
+check "first bubble" by=new-message "s's pressedResult(\"?\", 0, 1)"
 # no baseline (the list could not be read before the press): the message check is not used
 check "no baseline" "" "s's pressedResult(\"text\", -1, 1)"
 # the list could not be read after the press

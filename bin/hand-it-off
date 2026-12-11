@@ -247,9 +247,14 @@ post() { # post <id>: send inbox/<id>.md through the selected app
   # a new tag per attempt from a counter that only grows, so an older attempt's reply is never read as this one
   tag="$id-$(bump_attempt "$id")"
   render "$tag" "$IN/$id.md" "$tpl" > "$msg"
-  r=$(send_checked "$msg"); r=${r%%$'\n'*}
+  local full by
+  full=$(send_checked "$msg"); r=${full%%$'\n'*}
   case $r in
-    sent) record_sent "$id" "$tag"; note "sent $id to $APP (tag $tag)"; return 0 ;;
+    sent)
+      # what showed that it went out, if the adapter says (for example by=input-cleared), goes into the record
+      by=$(printf '%s\n' "$full" | sed -n 's/^by=\([a-z-]*\)$/\1/p' | head -n 1)
+      record_sent "$id" "$tag"; [ -z "$by" ] || echo "by=$by" >> "$OUT/$id.sent"
+      note "sent $id to $APP (tag $tag${by:+, by $by})"; return 0 ;;
     busy:*) busy_die "$r" ;;
     error:*) core_error "$r" ;;   # the adapter reports error only when nothing was pressed
     *)

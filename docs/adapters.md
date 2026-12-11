@@ -42,7 +42,7 @@ result code from the table below. Anything an adapter cannot do yet answers `err
 | `template` | print the message template. The core replaces the line `{{BODY}}` with the request and every `{{TAG}}` with the tag | the template, or `error:<code>` |
 | `status` | look only; change nothing | `ready` followed by `frontmost=yes\|no` and `input=empty\|text\|unknown` lines; or `not-open`, `error:<code>` |
 | `open` | make the dedicated conversation window ready, opening it only if it is missing, and reusing it otherwise. Never close it | `ready`, `opened`, `busy:<reason>`, `error:<code>` |
-| `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent`, `uncertain[:<reason>]`, `busy:<reason>`, `error:<code>` |
+| `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent` (optionally followed by a `by=<what showed it went out>` line, kept in `outbox/<id>.sent`), `uncertain[:<reason>]`, `busy:<reason>`, `error:<code>` |
 | `read <tag>` | read the one reply carrying this tag. Never click, type, or scroll | `waiting`, `waiting:<reason>`, `partial`, `reply` followed by the raw reply, `error:<code>` |
 | `preflight` | look only; check everything the app needs, in order | one line per check: `ok <check>` or `fail <check> <the step a person takes>`; or `error:<code>`. Stop at a failure that later checks depend on |
 | `explain <code> [read]` | one line telling the user what to do about `error:<code>` or `busy:<reason>`. With `read`, the error came while reading a request that was already sent: never say nothing was sent, and never ask to send again | free text |

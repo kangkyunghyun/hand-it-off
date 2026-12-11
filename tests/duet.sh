@@ -167,4 +167,13 @@ send.applescript) echo $r ;;"
   [ "$c" = 2 ] && [ ! -e "$tmp/w4/outbox/d4-${r#*:}.sent" ] || fail "$r before the press should not count as sent: $c $out"; ok
 done
 
+# a sent answer passes on what showed it went out, and the core keeps it in outbox/<id>.sent
+osa "send.applescript) printf pressing > \"\$4\"; printf 'sent\\nby=new-message\\n' ;;"
+[ "$("$a" send x)" = "$(printf 'sent\nby=new-message')" ] || fail "send basis: $("$a" send x)"; ok
+osa "$base
+send.applescript) printf pressing > \"\$4\"; printf 'sent\\nby=input-cleared\\n' ;;
+read.applescript) printf 'reply\\n[result:%s]\\nok\\n[end:%s]\\n' \"\$1\" \"\$1\" ;;"
+out=$(HAND_IT_OFF_WORKDIR="$tmp/w5" HAND_IT_OFF_CONFIG=/nonexistent "$h" ask d5 5 1 --app duet <<<"x" 2>&1) || fail "ask with basis: $out"
+grep -qx 'by=input-cleared' "$tmp/w5/outbox/d5.sent" && ! grep -q uncertain "$tmp/w5/outbox/d5.sent" && grep -q 'by input-cleared' <<<"$out" || fail "sent basis in .sent: $(cat "$tmp/w5/outbox/d5.sent") $out"; ok
+
 echo "duet adapter: all $pass checks passed"

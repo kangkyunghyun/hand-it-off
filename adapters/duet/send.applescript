@@ -15,7 +15,7 @@
 -- again and still held exactly our text, which is then cleared; if it was empty or changed, the answer is uncertain.
 -- After pressing, the send counts as done when, within about 6 s, the input is empty again or the request shows up as the
 -- user's message in the message list. Otherwise the answer is uncertain:<reason>.
--- Output: sent | uncertain[:<reason>] | busy:<reason> | error:<reason>. If typed text could not be sent before pressing,
+-- Output: sent (then a line by=input-cleared or by=new-message) | uncertain[:<reason>] | busy:<reason> | error:<reason>. If typed text could not be sent before pressing,
 -- the input is cleared again, but only while it still holds exactly our text.
 
 on findId(el, target, depth)
@@ -239,14 +239,14 @@ on requestCount(w, firstLine)
 	end try
 end requestCount
 
--- pressedResult: after the press, "sent" if the input is empty again (leftText "" or missing value; "?" when it
--- could not be read), or if more user messages carry our first line than right before the press. An older message
+-- pressedResult: after the press, what shows the message went out: "by=input-cleared" if the input is empty again (leftText "" or missing value; "?" when it
+-- could not be read), or "by=new-message" if more user messages carry our first line than right before the press. An older message
 -- with the same marker (the same id posted again, from another work folder for example) is in the baseline, so it
 -- never counts. Without a baseline (-1) or a count (-1) the message check is not used. Otherwise "". Pure.
 on pressedResult(leftText, baseline, nowCount)
-	if leftText is missing value then return "sent"
-	if (leftText as text) is "" then return "sent"
-	if baseline >= 0 and nowCount > baseline then return "sent"
+	if leftText is missing value then return "by=input-cleared"
+	if (leftText as text) is "" then return "by=input-cleared"
+	if baseline >= 0 and nowCount > baseline then return "by=new-message"
 	return ""
 end pressedResult
 
@@ -397,7 +397,8 @@ on run argv
 		end if
 		set nowCount to -1
 		if baseline >= 0 then set nowCount to my requestCount(w, firstLine)
-		if my pressedResult(leftText, baseline, nowCount) is "sent" then return "sent"
+		set pr to my pressedResult(leftText, baseline, nowCount)
+		if pr is not "" then return "sent" & linefeed & pr
 		if ((current date) - tp) >= 6 then exit repeat
 	end repeat
 	return "uncertain:" & why

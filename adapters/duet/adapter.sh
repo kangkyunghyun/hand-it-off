@@ -75,7 +75,9 @@ case $cmd in
     c=$(code "${r%%$'\n'*}")
     # (keep the reason for the log: uncertain:<what went wrong after the press>)
     if [ -s "$mark" ] && [ "$c" != sent ]; then case $c in uncertain*) ;; *) c="uncertain:${c#error:}" ;; esac; fi
-    echo "$c" ;;
+    echo "$c"
+    # for sent, pass on what showed that it went out (by=input-cleared or by=new-message), for the record
+    [ "$c" != sent ] || printf '%s\n' "$r" | grep -E '^by=[a-z-]+$' | head -n 1 || true ;;
   read)
     r=$(osa read.applescript "${1:?read <tag>}" "$APP_ID" "$CHANNEL")
     head=${r%%$'\n'*}
