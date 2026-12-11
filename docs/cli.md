@@ -18,6 +18,10 @@ hand-it-off version
 
 Every command takes `--app <app>` (default `HAND_IT_OFF_APP`, else `duet`). `wait` uses the app the id was sent to. Replies are saved to `~/.local/share/hand-it-off/outbox/<id>.md`.
 
+## Files
+
+To get a file back, ask for it by name in the request (for example "a Markdown table in weather.md"). The message asks the app to name it `<name>-<tag>.<ext>` and to put a `.md` or `.csv` file's contents in the reply between `[file:<name>]` and `[end-file:<name>]` lines, and an image as base64 (`[file:<name>;base64]`), preferring `.svg` for charts and diagrams and keeping `.png`, `.jpg`, or `.jpeg` to a few kilobytes. `wait` saves each such file of this attempt to `outbox/<id>/<name>` and adds a `## Files` list to the end of `outbox/<id>.md`. It never overwrites an existing file, refuses an image that does not decode, does not look like its type, or is larger than `HAND_IT_OFF_MAX_IMAGE_BYTES`, and warns about an SVG with a script or an external reference (open such a file in an image viewer, not a browser). Other files (PDFs) stay attached in the app's dedicated window; the list names them, and the user saves them from there.
+
 ## Setup check
 
 `ask`, `post`, `open`, and `wait` (while a reply is pending) first check, in order: macOS, the app installed, the app running, Automation permission for System Events, Accessibility permission, the app's main window (signed in), window tabbing set to manual, the dedicated channel, and its window. If anything is missing, nothing is sent or read: the command prints only the missing steps, numbered, and exits 6. A full pass is remembered for `HAND_IT_OFF_PREFLIGHT_TTL` seconds (default 600) per version, app, and app settings; any failure or app error checks again. `check` always checks and shows every line.
@@ -44,6 +48,7 @@ Environment variables win over `KEY=VALUE` lines in `~/.config/hand-it-off/confi
 | `HAND_IT_OFF_APP` | `duet` |
 | `HAND_IT_OFF_WORKDIR` | `~/.local/share/hand-it-off` |
 | `HAND_IT_OFF_BUSY_WAIT` | `300` seconds to wait while the app is frontmost |
+| `HAND_IT_OFF_MAX_IMAGE_BYTES` | `524288` bytes, the largest base64 image saved from a reply |
 | `HAND_IT_OFF_PREFLIGHT_TTL` | `600` seconds a passed setup check is remembered |
 | `HAND_IT_OFF_DUET_CHANNEL` | `hand-it-off` |
 | `HAND_IT_OFF_DUET_APP_ID` | `com.anthropic.aibo.macOS` |

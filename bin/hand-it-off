@@ -8,6 +8,7 @@
 #   HAND_IT_OFF_WORKDIR    work folder for requests and results             default ~/.local/share/hand-it-off
 #   HAND_IT_OFF_BUSY_WAIT  seconds to wait while the app is in use          default 300
 #   HAND_IT_OFF_CONFIG     config file with KEY=VALUE lines (never run)     default ~/.config/hand-it-off/config
+#   HAND_IT_OFF_MAX_IMAGE_BYTES  largest base64 image saved from a reply      default 524288
 #   HAND_IT_OFF_<APP>_*    adapter settings, for example HAND_IT_OFF_DUET_CHANNEL
 #
 # Files in the work folder:
@@ -15,6 +16,7 @@
 #   outbox/<id>.sending  send in progress (a directory, so only one sender wins)
 #   outbox/<id>.sent     sent; records the app and the tag of this attempt
 #   outbox/<id>.md       result
+#   outbox/<id>/         text files the reply carried (see save_files)
 #   outbox/<id>.done     result complete (always written after the result)
 #   outbox/<id>.failed   the app could not do it; one line with the reason
 set -euo pipefail
@@ -57,7 +59,8 @@ ADAPTERS=$(cd "$here/../adapters" 2>/dev/null && pwd -P || echo "$here/../adapte
 IN="$WORKDIR/inbox"; OUT="$WORKDIR/outbox"
 ADAPTER=""
 
-valid_id() { [[ $1 =~ ^[A-Za-z0-9._-]+$ ]] || die "an id may contain only letters, digits, '.', '_' and '-': $1"; }
+# an id names files and a folder under inbox/ and outbox/, so it never starts with a dot (".", "..", hidden names)
+valid_id() { [[ $1 =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || die "an id may contain only letters, digits, '.', '_' and '-', and may not start with '.': $1"; }
 
 bundled() { # bundled <name>: a real adapters/<name>/adapter.sh inside this checkout (no symlinks out)
   local d="$ADAPTERS/$1"
@@ -318,8 +321,168 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   elif [ "$kind" = failed ]; then
     head -n 1 "$tmp.body" > "$OUT/$id.failed"
   else
-    mv "$tmp.body" "$OUT/$id.md"; : > "$OUT/$id.done"
+    mv "$tmp.body" "$OUT/$id.md"; save_files "$id" "$tag"; : > "$OUT/$id.done"
   fi
+}
+
+# save_files <id> <tag>: a reply may carry files as text and name attachments (see docs/adapters.md, "Files"):
+#   [file:<name>] ... [end-file:<name>]                 a .md, .csv, or .svg file's contents
+#   [file:<name>;base64] ... [end-file:<name>;base64]   a small .svg, .png, .jpg, or .jpeg image as base64
+#   [attachment:<name>]                                 a file the app attached that cannot be read; listed only
+# Only names of this attempt (<stem>-<tag>.<ext>) are saved, to outbox/<id>/<name>, so an older attempt's or another
+# request's file never mixes in; other sections stay in the result as text. An existing file is never overwritten.
+# A base64 image must be valid base64, at most MAX_IMAGE_BYTES once decoded (a longer section is dropped while it is
+# read, never held whole), and start like its type (PNG or JPEG signature, or an <svg or <?xml tag).
+# The sections leave the result, and a "Files" list goes at its end.
+MAX_IMAGE_BYTES=$(setting MAX_IMAGE_BYTES 524288)
+[[ $MAX_IMAGE_BYTES =~ ^[0-9]+$ ]] && [ ${#MAX_IMAGE_BYTES} -le 12 ] || MAX_IMAGE_BYTES=524288
+svg_risks() { # svg_risks <file>: what in an SVG can run code or load something when opened in a browser; empty if none
+  # Entities are decoded (several rounds, for &amp;#x..; and the like), case is ignored, and tabs and line breaks
+  # are dropped, as browsers do inside URLs. A fragment (#id) and an embedded PNG, JPEG, GIF, or WebP data: URL are
+  # internal and not reported; any other href, src, or url() target (http, //, a relative path, javascript:,
+  # other data:) is. This is a warning only, and it is not complete.
+  perl -0777 -ne '
+    my %n = (amp => "&", lt => "<", gt => ">", quot => "\"", apos => "\x27", colon => ":", sol => "/", tab => "\t",
+             newline => "\n", lpar => "(", rpar => ")", num => "#", period => ".", equals => "=", commat => "@");
+    for my $i (1 .. 5) {
+      my $o = $_;
+      s/&#[xX]0*([0-9a-fA-F]{1,6});?/chr(hex $1)/ge; s/&#0*([0-9]{1,7});?/chr($1)/ge;
+      s/&([a-zA-Z]+);/exists $n{lc $1} ? $n{lc $1} : "&$1;"/ge;
+      last if $_ eq $o;
+    }
+    $_ = lc; tr/\t\r\n\0//d;
+    my $ok = q{\s*+["\x27]?+\s*+(?!#|data:image/(?:png|jpe?g|gif|webp)[;,])};   # possessive: no backtracking past a quote
+    my @r;
+    push @r, "a script" if /<script/;
+    push @r, "an event handler (on...=)" if /[\s"\x27\/;]on[a-z]+\s*=/;
+    push @r, "an external href or src" if /(?:^|[\s"\x27\/:])(?:href|src)\s*=$ok/;
+    push @r, "an external url()" if /url\($ok[^)]/;
+    push @r, "\@import" if /\@import/;
+    for my $t (qw(foreignobject iframe embed object)) { push @r, "<$t>" if /<$t[\s>\/]/ }
+    print join(", ", @r);' "$1"
+}
+save_files() {
+  local id=$1 tag=$2 d="$scratch/files" kind name n why dest src risks real list=""
+  grep -qE '\[(file|attachment):' "$OUT/$id.md" || return 0
+  rm -rf "$d"; mkdir "$d"
+  # the longest base64 text a MAX_IMAGE_BYTES file can have (4 characters per started group of 3 bytes), plus 4
+  local groups=$(( (MAX_IMAGE_BYTES + 2) / 3 ))
+  awk -v d="$d" -v tag="$tag" -v maxenc=$(( groups * 4 + 4 )) '
+    # a marker line, alone or as a table row (Markdown takes a line right under a table into the table)
+    function mark(s, k,   t) {
+      t = s; gsub(/^[ \t|]+|[ \t|]+$/, "", t)
+      if (index(t, "[" k ":") == 1 && substr(t, length(t)) == "]") return substr(t, length(k) + 3, length(t) - length(k) - 3)
+      return ""
+    }
+    # kind(<name>): "file" for <stem>-<tag>.md/.csv/.svg, "base64" for <stem>-<tag>.svg/.png/.jpg/.jpeg;base64, else ""
+    function kind(nm,   k, e, suf) {
+      k = "file"
+      if (substr(nm, length(nm) - 6) == ";base64") { k = "base64"; nm = substr(nm, 1, length(nm) - 7) }
+      e = nm; sub(/^.*\./, "", e); suf = "-" tag "." e
+      if (nm !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || length(nm) <= length(suf) || substr(nm, length(nm) - length(suf) + 1) != suf) return ""
+      if (k == "file" && (e == "md" || e == "csv" || e == "svg")) return k
+      if (k == "base64" && (e == "svg" || e == "png" || e == "jpg" || e == "jpeg")) return k
+      return ""
+    }
+    function out(k, nm) { sub(/;base64$/, "", nm); print k "\t" nm "\t" n > (d "/list") }
+    {
+      if (open == "") {
+        if ((a = mark($0, "attachment")) != "") { print "attachment\t" a > (d "/list"); next }
+        if ((f = mark($0, "file")) != "") {
+          k = kind(f)
+          # not ours: say so and keep the whole section as text, line by line
+          if (k == "") { print "ignored\t" f > (d "/list"); print > (d "/rest"); next }
+          open = f; n++; nb = 0; buf[++nb] = $0; enc = 0; pad = 0; bad = 0; big = 0
+          if (k == "base64") printf "" > (d "/" n ".b64")
+          next
+        }
+        print > (d "/rest"); next
+      }
+      if (mark($0, "end-file") == open) {
+        if (k == "base64") {
+          close(d "/" n ".b64")
+          if (big) out("toolarge", open); else if (bad || enc == 0 || enc % 4) out("badbase64", open); else out("base64", open)
+          nb = 0; open = ""; next
+        }
+        # the contents: without blank lines around them, and without a code fence around all of them
+        first = 2; last = nb
+        while (first <= last && buf[first] ~ /^[ \t]*$/) first++
+        while (last >= first && buf[last] ~ /^[ \t]*$/) last--
+        if (last > first && buf[first] ~ /^```/ && buf[last] ~ /^```[ \t]*$/) { first++; last-- }
+        printf "" > (d "/" n)
+        for (i = first; i <= last; i++) print buf[i] > (d "/" n)
+        close(d "/" n)
+        out("file", open); nb = 0; open = ""; next
+      }
+      if (k != "base64") { buf[++nb] = $0; next }
+      # base64: checked and written as it comes, never held whole; past the limit the rest is skipped
+      if (big) next
+      # a line far longer than the limit is too large even after its spaces go: drop it without copying it
+      if (length($0) > 2 * maxenc) { enc = maxenc + 1 } else { t = $0; gsub(/[ \t\r]/, "", t) }
+      if (enc > maxenc) { big = 1; close(d "/" n ".b64"); printf "" > (d "/" n ".b64"); close(d "/" n ".b64"); next }
+      if (t ~ /^```/ && enc == 0) next
+      if (t ~ /^```$/) next
+      if (t == "") next
+      if (t !~ /^[A-Za-z0-9+\/]*=*$/ || (pad && t != "") || length(t) - index(t "=", "=") > 1) bad = 1
+      if (t ~ /=/) pad = 1
+      enc += length(t)
+      if (enc > maxenc) { big = 1; close(d "/" n ".b64"); printf "" > (d "/" n ".b64"); close(d "/" n ".b64"); next }
+      printf "%s", t > (d "/" n ".b64")
+    }
+    END {
+      if (open == "") exit
+      if (k == "base64") { out("unclosed-dropped", open); exit }
+      out("unclosed", open); for (i = 1; i <= nb; i++) print buf[i] > (d "/rest")
+    }' "$OUT/$id.md"
+  [ -f "$d/list" ] || return 0
+  mkdir -p "$OUT/$id"
+  # the folder must really be outbox/<id>, not a link or anything that leads elsewhere
+  real=$(cd "$OUT/$id" 2>/dev/null && pwd -P) || real=""
+  if [ -L "$OUT/$id" ] || [ -z "$real" ] || [ "$real" != "$(cd "$OUT" && pwd -P)/$id" ]; then
+    list="- not saved: $OUT/$id is not a folder inside $OUT"$'\n'
+    : > "$d/list"
+  fi
+  while IFS=$'\t' read -r kind name n; do
+    dest="$OUT/$id/$name"; src="$d/$n"; why=""
+    case $kind in
+      base64)
+        # the decoded size is bounded too: at most one byte more than allowed is ever written (the input is already
+        # at most the longest allowed base64, so checking it first costs little)
+        if ! base64 --decode < "$src.b64" > /dev/null 2>&1; then why="not saved: $name is not valid base64"
+        elif ! { base64 --decode < "$src.b64" 2>/dev/null || true; } | head -c $(( MAX_IMAGE_BYTES + 1 )) > "$src.bin"; then why="not saved: $name could not be decoded"
+        elif [ "$(wc -c < "$src.bin")" -gt "$MAX_IMAGE_BYTES" ]; then why="not saved: $name is too large (more than $MAX_IMAGE_BYTES bytes)"
+        else
+          case $name:$(head -c 8 "$src.bin" | od -An -tx1 | tr -d ' \n') in
+            *.png:89504e470d0a1a0a) src="$src.bin" ;;
+            *.png:*) why="not saved: $name does not start with the PNG signature" ;;
+            *.jpg:ffd8ff*|*.jpeg:ffd8ff*) src="$src.bin" ;;
+            *.jpg:*|*.jpeg:*) why="not saved: $name does not start with the JPEG signature" ;;
+            *.svg:*) if LC_ALL=C tr -d '\357\273\277' < "$src.bin" | LC_ALL=C sed -n '/[^[:space:]]/{p;q;}' | grep -qE '^[[:space:]]*<(svg|\?xml)'; then src="$src.bin"
+                     else why="not saved: $name does not start with an <svg or <?xml tag"; fi ;;
+          esac
+        fi ;;
+      badbase64) why="not saved: $name is not valid base64" ;;
+      toolarge) why="not saved: $name is too large (more than $MAX_IMAGE_BYTES bytes); it was dropped while reading" ;;
+      unclosed-dropped) why="not saved: $name has no [end-file:$name;base64] line; its base64 was dropped" ;;
+      attachment) why="not received: $name was attached in the app; save it from the dedicated window" ;;
+      ignored) why="not saved: $name is not <name>-$tag.md, .csv, or .svg, or <name>-$tag.svg, .png, .jpg, or .jpeg with ;base64, so it stays in the text above" ;;
+      unclosed) why="not saved: $name has no [end-file:$name] line, so it stays in the text above" ;;
+    esac
+    if [ -z "$why" ]; then
+      if grep -qxF "saved $name" "$d/done" 2>/dev/null; then why="not saved: this reply has two files named $name"
+      elif ( set -C; cat "$src" > "$dest" ) 2>/dev/null; then
+        echo "saved $name" >> "$d/done"; why="saved: $dest ($(wc -c < "$dest" | tr -d ' ') bytes)"
+        if [[ $name == *.svg ]]; then
+          risks=$(svg_risks "$dest" 2>/dev/null) || risks="content that could not be checked"
+          [ -z "$risks" ] || why="$why; warning: it contains $risks. Do not open it in a browser; check it in an image viewer first"
+        fi
+      else why="not saved: $dest already exists and was kept"; fi
+    fi
+    list="$list- $why"$'\n'
+  done < "$d/list"
+  sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}' "$d/rest" 2>/dev/null > "$d/body" || : > "$d/body"
+  { cat "$d/body"; printf '\n## Files\n\n%s' "$list"; } > "$OUT/$id.md.tmp" && mv "$OUT/$id.md.tmp" "$OUT/$id.md"
+  [ -L "$OUT/$id" ] || rmdir "$OUT/$id" 2>/dev/null || true
 }
 
 wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done marker without result, 7 reply unreadable

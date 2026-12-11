@@ -4,6 +4,14 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 When you change README.md, change README.ko.md in the same commit (see AGENTS.md).
 
+## Unreleased
+
+### Added
+
+- Files from the reply. The message asks the app to put a requested `.md` or `.csv` file into the reply between `[file:<name>]` and `[end-file:<name>]` lines, with the attempt's tag in the name, and to list other attached files as `[attachment:<name>]`. The core saves this attempt's files to `outbox/<id>/<name>`, never over an existing file, leaves other tags' sections in the text, and ends `outbox/<id>.md` with a `## Files` list. PDFs and other attachments are listed but not received.
+- Images from the reply, as base64 (`[file:<name>;base64]`): `.svg` (preferred for charts and diagrams), `.png`, `.jpg`, and `.jpeg`. An image is saved only if it decodes, starts like its type, and is at most `HAND_IT_OFF_MAX_IMAGE_BYTES` (default 524288). A longer base64 section is dropped while it is read, so it is never held whole or decoded. A saved SVG with a script, an event handler, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `@import`, or an external `href`, `src`, or `url()` gets a warning in the list (checked after decoding XML entities, ignoring case).
+- An id may no longer start with `.` (so `.` and `..` are refused), and files are written only if `outbox/<id>` really is a folder inside `outbox/`.
+
 ## 0.1.1 (2026-12-11)
 
 ### Fixed

@@ -10,7 +10,7 @@ user folder, or through a symlink. Adding an adapter therefore means a reviewed 
 
 ## How it works
 
-The user (or an agent) runs `hand-it-off ask --app <app>`. The core checks the app's setup (`preflight`), saves the request under `inbox/`, takes a reservation, opens the dedicated window (`open`), checks the app's state (`status`), types and sends the message (`send`), and then polls the reply (`read`) until it is complete. It checks the reply's markers itself and saves the body under `outbox/`.
+The user (or an agent) runs `hand-it-off ask --app <app>`. The core checks the app's setup (`preflight`), saves the request under `inbox/`, takes a reservation, opens the dedicated window (`open`), checks the app's state (`status`), types and sends the message (`send`), and then polls the reply (`read`) until it is complete. It checks the reply's markers itself and saves the body under `outbox/`, and any text files the reply carries under `outbox/<id>/` (see [Files](#files)).
 
 ## What the core does
 
@@ -58,6 +58,20 @@ Result codes:
 - `waiting`, `waiting:<reason>`, `partial`: no complete reply yet; the core keeps polling.
 - `reply` then the raw reply on the following lines, from the start marker line (`[result:<tag>]` or `[failed:<tag>]`) to the end marker line (`[end:<tag>]`). The end marker counts only as a line of its own that closes the message.
 - `error:<code>`: stop. The core prints `explain <code>` and exits 2 (from `read` it prints `explain <code> read`: exit 7, because the request already went out and must not be sent again). The core never retries an error.
+
+## Files
+
+An app cannot hand over a file directly without touching the user's windows, so a file comes back as text inside the reply. The template asks for it in this form, and the core, not the adapter, takes it out of the saved reply:
+
+- A text file is a section: a line `[file:<name>]`, the file's contents, and a line `[end-file:<name>]`. Blank lines around the contents, and one code fence around all of them, are dropped. The end line also counts as the last row of a table, where Markdown puts a line written right under a table.
+- An image is a section too, with `;base64` after the name (`[file:<name>;base64]` ... `[end-file:<name>;base64]`) and the file's base64 as its contents (spaces and line breaks are ignored). It is saved only if it is valid base64, starts like its type (the PNG or JPEG signature, or an `<svg` or `<?xml` tag), and is at most `HAND_IT_OFF_MAX_IMAGE_BYTES` (default 524288) after decoding; otherwise the list says why. A section longer than the base64 of that size is dropped while it is read, so it is never held whole or decoded. An `.svg` can also come as plain text, but Duet's chat refuses raw SVG markup, so the template asks for base64.
+- The core saves a section only if `<name>` is `<stem>-<tag>.<ext>` for this attempt's tag, with only letters, digits, `.`, `_`, and `-` (no folders), and the extension is `md`, `csv`, or `svg` (plain), or `svg`, `png`, `jpg`, or `jpeg` (`;base64`). An id never starts with `.`, and files are written only if `outbox/<id>` really is a folder inside `outbox/` (not a link). Any other section (an older attempt, another request, another extension) stays in the result as text. A section without its end line stays too.
+- A saved `.svg` is kept as it is, but the list warns, telling the user to check it in an image viewer and not to open it in a browser, if it holds `<script>`, an `on...=` event handler, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `@import`, or an external `href`, `xlink:href`, `src`, or `url()` target. The check decodes XML entities first (`&#x68;`, `&#104;`, `&amp;#x68;`, `&colon;`, ...), ignores case, and drops tabs and line breaks. A fragment (`#id`) and an embedded PNG, JPEG, GIF, or WebP `data:` URL are internal and not reported; anything else is external, including `http:`, `https:`, `//`, relative paths, `javascript:`, and other `data:` URLs. The check is a warning, not a guarantee.
+- Files go to `outbox/<id>/<name>`. An existing file is never overwritten, and a second section with the same name in one reply is not saved.
+- A line `[attachment:<name>]` names a file the app attached in its own window (for example a PDF). The core cannot receive it and only lists it.
+- The sections and attachment lines leave `outbox/<id>.md`, and a `## Files` list at its end says what was saved (path and size), kept, or left in the app.
+
+A reply without these lines is saved as before.
 
 ## Rules every adapter keeps
 

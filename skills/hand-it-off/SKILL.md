@@ -48,6 +48,8 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 
 Ask for one message without code blocks; the message `post` types already says so. Duet splits a reply that contains a code block into several messages, and a split reply is not saved. If file contents are needed, ask for them in the reply body. Tables are fine.
 
+To get a file back, name it in the request (for example "a comparison table as weather.md"). A `.md` or `.csv` file, or a small image (ask for charts and diagrams as `.svg`; a `.png`, `.jpg`, or `.jpeg` only if a raster image is needed, and small), comes back in the reply and is saved to `<work folder>/outbox/<id>/<name>-<tag>.<ext>`; the `## Files` list at the end of `outbox/<id>.md` gives each path and size, says why a file was not saved, and warns about an SVG with a script or an external reference (do not open such a file in a browser; check it in an image viewer). PDFs and other files are not received: the list names them, and the user saves them from the dedicated app window. Existing files are never overwritten.
+
 Run `retry` and `post` again only when nothing went out: exit 2 from sending, or exit 5 after the user confirmed nothing was sent. After exit 4 and exit 7 the request already went out.
 
 ## Setup comes first
@@ -77,6 +79,7 @@ Environment variables win over `~/.config/hand-it-off/config` (`KEY=VALUE` lines
 | `HAND_IT_OFF_DUET_CHANNEL` | `hand-it-off` |
 | `HAND_IT_OFF_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
 | `HAND_IT_OFF_OSA_TIMEOUT` | `30` (seconds per AppleScript call; at least 20, a smaller value is raised to 20) |
+| `HAND_IT_OFF_MAX_IMAGE_BYTES` | `524288` (largest base64 image saved from a reply) |
 | `HAND_IT_OFF_PREFLIGHT_TTL` | `600` (seconds a passed setup check is remembered) |
 
 ## Limits
@@ -84,4 +87,5 @@ Environment variables win over `~/.config/hand-it-off/config` (`KEY=VALUE` lines
 - Duet was tested on one Mac with Korean UI. English UI labels are accepted but untested.
 - If a long reply's start scrolls out of the window, reading reports `waiting:start-not-visible` and keeps waiting; split large results into several requests, or the user scrolls the window up and you run `wait <id>` again.
 - Link addresses are not readable from Duet's window, so the message asks for plain-text URLs. If a result names sources without URLs, say so instead of guessing them.
-- Not supported yet: Muse, attachments, Duet's connected-computer mode, and recurring Duet tasks.
+- Only `.md`, `.csv`, and small images come back (as text in the reply; images as base64). PDFs and other attachments stay in the dedicated app window.
+- Not supported yet: Muse, binary attachments, Duet's connected-computer mode, and recurring Duet tasks.

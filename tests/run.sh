@@ -301,6 +301,191 @@ run check; fake "send) echo error:send-button-not-found ;;"; echo x | "$h" new c
 fake '' 
 fake ''
 
+# files in the reply: text files of this attempt's tag are saved to outbox/<id>/, never over an existing file;
+# other names, unclosed sections, and attachments are listed; sections leave the result
+fake "read) printf 'reply\n'; sed \"s/TAG/\$2/g\" $tmp/reply.txt ;;"
+cat > "$tmp/reply.txt" <<'EOF'
+[result:TAG]
+Here are the files.
+
+[file:weather-TAG.md]
+
+# Weather APIs
+
+| API | Key |
+| --- | --- |
+| Open-Meteo | no |
+| [end-file:weather-TAG.md] |  |
+
+[file:data-TAG.csv]
+
+```
+api,limit
+open-meteo,10000
+```
+
+[end-file:data-TAG.csv]
+
+[file:old-f0-1.md]
+older attempt
+[end-file:old-f0-1.md]
+
+[file:../escape-TAG.md]
+x
+[end-file:../escape-TAG.md]
+
+[attachment:chart-TAG.png]
+
+[end:TAG]
+EOF
+run ask f1 5 1 <<<"Make two files"
+[ "$code" = 0 ] || fail "files ask: $code $out"; ok
+printf '# Weather APIs\n\n| API | Key |\n| --- | --- |\n| Open-Meteo | no |\n' | cmp -s - "$W/outbox/f1/weather-f1-1.md" || fail "md file: $(cat "$W/outbox/f1/weather-f1-1.md")"; ok
+printf 'api,limit\nopen-meteo,10000\n' | cmp -s - "$W/outbox/f1/data-f1-1.csv" || fail "csv file (fence kept?): $(cat "$W/outbox/f1/data-f1-1.csv")"; ok
+[ "$(ls "$W/outbox/f1")" = "$(printf 'data-f1-1.csv\nweather-f1-1.md')" ] && [ ! -e "$W/outbox/escape-f1-1.md" ] || fail "only this tag's files: $(ls -R "$W/outbox")"; ok
+r="$W/outbox/f1.md"
+grep -q '^Here are the files.$' "$r" && ! grep -qF '[file:weather' "$r" && ! grep -q 'open-meteo,10000' "$r" && ! grep -qF '[attachment:' "$r" || fail "sections left the result: $(cat "$r")"; ok
+grep -qF '[file:old-f0-1.md]' "$r" && grep -q '^older attempt$' "$r" || fail "another tag's section stays as text: $(cat "$r")"; ok
+grep -q "^- saved: $W/outbox/f1/weather-f1-1.md (" "$r" && grep -q "^- saved: $W/outbox/f1/data-f1-1.csv (27 bytes)$" "$r" &&
+  grep -q '^- not saved: old-f0-1.md is not' "$r" && grep -q '^- not saved: ../escape-f1-1.md is not' "$r" &&
+  grep -q '^- not received: chart-f1-1.png was attached' "$r" || fail "files list: $(cat "$r")"; ok
+# an existing file is kept, a second file with the same name is not saved, an unclosed section stays as text
+mkdir -p "$W/outbox/f2"; echo keep > "$W/outbox/f2/a-f2-1.md"
+cat > "$tmp/reply.txt" <<'EOF'
+[result:TAG]
+[file:a-TAG.md]
+new
+[end-file:a-TAG.md]
+[file:b-TAG.csv]
+first
+[end-file:b-TAG.csv]
+[file:b-TAG.csv]
+second
+[end-file:b-TAG.csv]
+[file:c-TAG.md]
+never closed
+[end:TAG]
+EOF
+run ask f2 5 1 <<<"x"
+[ "$code" = 0 ] && [ "$(cat "$W/outbox/f2/a-f2-1.md")" = keep ] && [ "$(cat "$W/outbox/f2/b-f2-1.csv")" = first ] && [ ! -e "$W/outbox/f2/c-f2-1.md" ] || fail "conflicts: $code $(ls "$W/outbox/f2")"; ok
+r="$W/outbox/f2.md"
+grep -q "already exists and was kept" "$r" && grep -q 'two files named b-f2-1.csv' "$r" && grep -q '^- not saved: c-f2-1.md has no' "$r" && grep -q '^never closed$' "$r" || fail "conflict list: $(cat "$r")"; ok
+# images as text: an SVG is saved as it is (with a warning for scripts and external references); a small PNG or JPEG
+# comes as base64 and is saved only if it decodes, carries the right signature, and fits HAND_IT_OFF_MAX_IMAGE_BYTES
+big=$({ printf '\211PNG\r\n\032\n'; head -c 200 /dev/zero; } | base64 | tr -d '\n')
+png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+cat > "$tmp/reply.txt" <<EOF
+[result:TAG]
+[file:bars-TAG.svg]
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="3" height="9"/></svg>
+[end-file:bars-TAG.svg]
+[file:risky-TAG.svg]
+<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/a.png"/></svg>
+[end-file:risky-TAG.svg]
+[file:dot-TAG.png;base64]
+
+${png:0:40}
+${png:40}
+
+[end-file:dot-TAG.png;base64]
+[file:fake-TAG.jpg;base64]
+$png
+[end-file:fake-TAG.jpg;base64]
+[file:bad-TAG.png;base64]
+not*base64
+[end-file:bad-TAG.png;base64]
+[file:big-TAG.png;base64]
+$big
+[end-file:big-TAG.png;base64]
+[file:enc-TAG.svg;base64]
+$(printf '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>\n' | base64 | tr -d '\n')
+[end-file:enc-TAG.svg;base64]
+[file:notsvg-TAG.svg;base64]
+$png
+[end-file:notsvg-TAG.svg;base64]
+[file:other-g0-1.png;base64]
+$png
+[end-file:other-g0-1.png;base64]
+[end:TAG]
+EOF
+HAND_IT_OFF_MAX_IMAGE_BYTES=100 run ask img1 5 1 <<<"x"
+[ "$code" = 0 ] || fail "images ask: $code $out"; ok
+r="$W/outbox/img1.md"
+grep -qF '<rect width="3" height="9"/>' "$W/outbox/img1/bars-img1-1.svg" && grep -q '^- saved: .*/bars-img1-1.svg ([0-9]* bytes)$' "$r" || fail "svg: $(cat "$r")"; ok
+[ -f "$W/outbox/img1/risky-img1-1.svg" ] && grep -q 'risky-img1-1.svg (.*warning: it contains an external href or src. Do not open it in a browser; check it in an image viewer first$' "$r" || fail "svg warning: $(cat "$r")"; ok
+printf '%s' "$png" | base64 --decode | cmp -s - "$W/outbox/img1/dot-img1-1.png" && grep -q '^- saved: .*/dot-img1-1.png (70 bytes)$' "$r" || fail "png: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/fake-img1-1.jpg" ] && grep -q '^- not saved: fake-img1-1.jpg does not start with the JPEG signature$' "$r" || fail "signature: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/bad-img1-1.png" ] && grep -q '^- not saved: bad-img1-1.png is not valid base64$' "$r" || fail "invalid base64: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/big-img1-1.png" ] && grep -q '^- not saved: big-img1-1.png is too large (more than 100 bytes)' "$r" || fail "size limit: $(cat "$r")"; ok
+grep -q '^<svg xmlns' "$W/outbox/img1/enc-img1-1.svg" && grep -q '^- saved: .*/enc-img1-1.svg ([0-9]* bytes)$' "$r" || fail "base64 svg: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/notsvg-img1-1.svg" ] && grep -q '^- not saved: notsvg-img1-1.svg does not start with an <svg' "$r" || fail "svg check: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/other-g0-1.png" ] && grep -qF '[file:other-g0-1.png;base64]' "$r" && ! grep -qF 'dot-img1-1.png;base64' "$r" || fail "other tag image: $(cat "$r")"; ok
+# an SVG warning sees through entities, case, and line breaks; fragments and embedded raster data: URLs are fine
+svgcase() { # svgcase <name> <svg text> <expected warning part, or "none">
+  printf '[result:TAG]\n[file:%s-TAG.svg]\n%s\n[end-file:%s-TAG.svg]\n[end:TAG]\n' "$1" "$2" "$1" > "$tmp/reply.txt"
+  run ask "sv-$1" 5 1 <<<"x"
+  local line; line=$(grep "/$1-sv-$1-1.svg (" "$W/outbox/sv-$1.md") || fail "svg $1 not saved: $(cat "$W/outbox/sv-$1.md")"
+  if [ "$3" = none ]; then grep -qv 'warning' <<<"$line" || fail "svg $1 false warning: $line"
+  else grep -qF "warning: it contains $3" <<<"$line" || fail "svg $1: want $3, got: $line"; fi
+}
+svgcase hex '<svg><image href="&#x68;ttps://e.example/a.png"/></svg>' 'an external href or src'
+svgcase dec '<svg><image href="&#104;ttps://e.example/a.png"/></svg>' 'an external href or src'
+svgcase amp '<svg><image href="&amp;#x68;ttps://e.example/a.png"/></svg>' 'an external href or src'
+svgcase upper '<SVG><IMAGE XLINK:HREF="//e.example/a.png"/></SVG>' 'an external href or src'
+svgcase js '<svg><a href="java&#9;script&colon;alert(1)">x</a></svg>' 'an external href or src'
+svgcase rel '<svg><image src="a.png"/></svg>' 'an external href or src'
+svgcase datahtml '<svg><a href="data:text/html,x">x</a></svg>' 'an external href or src'
+svgcase onload '<svg OnLoad="x()"></svg>' 'an event handler'
+svgcase script '<svg><ScRiPt>x</script></svg>' 'a script'
+svgcase url '<svg><rect style="fill:url( &quot;https://e.example/p&quot;)"/></svg>' 'an external url()'
+svgcase import '<svg><style>@import "x.css";</style></svg>' '@import'
+svgcase fo '<svg><foreignObject><iframe src="#x"></iframe></foreignObject></svg>' '<foreignobject>, <iframe>'
+svgcase embed '<svg><embed/><object></object></svg>' '<embed>, <object>'
+svgcase clean '<svg><defs><linearGradient id="g"/></defs><rect fill="url(#g)"/><use href="#g"/><image href="data:image/png;base64,iVBO"/></svg>' none
+
+# an id never leads out of inbox/ or outbox/: no ".", "..", leading dot, or slash, in any command
+for bad in . .. .hidden a/b ../x; do
+  run ask "$bad" 5 1 <<<"x"; [ "$code" = 2 ] && grep -q 'may not start with' <<<"$out" || fail "ask accepted id '$bad': $code $out"; ok
+done
+for c in post wait retry prompt; do run "$c" ..; [ "$code" = 2 ] || fail "$c accepted id ..: $code $out"; ok; done
+[ ! -e "$W/inbox/..md" ] && [ ! -e "$W/outbox/..md" ] && [ ! -e "$W/inbox/.hidden.md" ] && [ -z "$(find "$W" -name '*.done' -path '*/.*')" ] || fail "a dot id left files"; ok
+# outbox/<id> that is a link to somewhere else is never written through
+mkdir "$tmp/elsewhere"; ln -s "$tmp/elsewhere" "$W/outbox/ln1"
+printf '[result:TAG]\n[file:a-TAG.md]\nx\n[end-file:a-TAG.md]\n[end:TAG]\n' > "$tmp/reply.txt"
+run ask ln1 5 1 <<<"x"
+[ -z "$(ls "$tmp/elsewhere")" ] && grep -q "^- not saved: $W/outbox/ln1 is not a folder inside" "$W/outbox/ln1.md" && [ -L "$W/outbox/ln1" ] || fail "linked outbox folder: $(cat "$W/outbox/ln1.md")"; ok
+
+# base64 size: decoded at most HAND_IT_OFF_MAX_IMAGE_BYTES; a longer section is dropped while it is read, so the
+# decoder never sees more than the longest allowed base64 (here (100 + 2) / 3 * 4 + 4 = 140 characters)
+mkdir "$tmp/bin"; real64=$(command -v base64)
+printf '#!/bin/sh\ntee "%s/b64.in" | "%s" "$@"\n' "$tmp" "$real64" > "$tmp/bin/base64"; chmod +x "$tmp/bin/base64"
+pngof() { { printf '\211PNG\r\n\032\n'; head -c $(( $1 - 8 )) /dev/zero; } | "$real64" | tr -d '\n'; }
+sizecase() { # sizecase <id> <base64 text> <saved|too large> [lines]
+  { printf '[result:TAG]\n[file:s-TAG.png;base64]\n'; if [ -n "${4:-}" ]; then fold -w 76 <<<"$2"; else printf '%s\n' "$2"; fi
+    printf '[end-file:s-TAG.png;base64]\n[end:TAG]\n'; } > "$tmp/reply.txt"
+  rm -f "$tmp/b64.in"
+  PATH="$tmp/bin:$PATH" HAND_IT_OFF_MAX_IMAGE_BYTES=100 run ask "$1" 30 1 <<<"x"
+  [ "$code" = 0 ] && grep -q "s-$1-1.png.*$3" <<<"$(sed 's/(.*bytes)/saved/' "$W/outbox/$1.md")" || fail "size $1: $code $(cat "$W/outbox/$1.md")"; ok
+  [ ! -e "$tmp/b64.in" ] || [ "$(wc -c < "$tmp/b64.in")" -le 140 ] || fail "size $1: the decoder got $(wc -c < "$tmp/b64.in") bytes"; ok
+}
+sizecase z100 "$(pngof 100)" saved
+sizecase z101 "$(pngof 101)" 'too large'
+sizecase z103 "$(pngof 103)" 'too large'
+sizecase z200 "$(pngof 200)" 'too large'
+huge=$(head -c 3000000 /dev/zero | "$real64" | tr -d '\n')
+sizecase zhuge "$huge" 'too large'
+sizecase zhugel "$huge" 'too large' lines
+grep -q 'dropped while reading' "$W/outbox/zhugel.md" && [ ! -e "$tmp/b64.in" ] || fail "a huge section reached the decoder"; ok
+# padding only at the end
+printf '[result:TAG]\n[file:p-TAG.png;base64]\nAA==\nAAAA\n[end-file:p-TAG.png;base64]\n[end:TAG]\n' > "$tmp/reply.txt"
+run ask pad1 5 1 <<<"x"; grep -q '^- not saved: p-pad1-1.png is not valid base64$' "$W/outbox/pad1.md" || fail "padding: $(cat "$W/outbox/pad1.md")"; ok
+
+# a reply without sections is saved as it is, with no folder and no list
+printf '[result:TAG]\nplain answer\n[end:TAG]\n' > "$tmp/reply.txt"
+run ask f3 5 1 <<<"x"
+[ "$(cat "$W/outbox/f3.md")" = "plain answer" ] && [ ! -e "$W/outbox/f3" ] || fail "no sections: $(cat "$W/outbox/f3.md")"; ok
+fake ''
+
 # help lists the bundled adapters (the real ones too); status lists requests with their app
 help=$("$h" help); grep -q 'other: Fake app' <<<"$help" && grep -q '  duet: ' <<<"$help" || fail "help apps"; ok
 grep -q '^a1 done fake$' <<<"$("$h" status)" || fail "status"; ok
