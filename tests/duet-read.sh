@@ -90,6 +90,19 @@ grep -qF $'messages=5\t' <<<"$head" && grep -qF 'Claude, 22:23, 27 of 33' <<<"$h
 # a code block without a language label
 { bubble; el AXStaticText "" "Claude, 10:00, 1 of 9" "[result:t-1]"; el AXStaticText "" "Text" "Claude, 10:00, 2 of 9"; el AXButton "" "Copy code" ""
   el AXCodeBlock "" "" "" "echo hi"; el AXStaticText "" "Claude, 10:00, 3 of 9" "[end:t-1]"; } | check "code block without a label" reply $'```\necho hi\n```'
+# seen live: a code block without a language label is not wrapped in a scroll area. It is a text area right in the
+# list (described as plain text, "일반 텍스트"), and its copy button comes after it; labelled blocks in the same message
+# keep the scroll area
+{ bubble; el AXStaticText "" "Claude, 03:55, 68개 중 68번째" "[result:t-1]"; el AXStaticText "" "" "Count with wc:"
+  el AXButton "" "코드 복사" ""; el AXStaticText "" "" "bash"; el AXCodeBlock "" "" "" "wc -l < notes.txt"
+  el AXStaticText "" "" "A sample session:"; el AXTextArea "" "일반 텍스트" "\$ wc -l notes.txt\\n42 notes.txt"; el AXButton "" "코드 복사" ""
+  el AXStaticText "" "" "Done."; el AXStaticText "" "" "[end:t-1]"; } | check "code block without a label as a bare text area" reply
+got=$(last)
+want=$(printf '%s\n' "[result:t-1]" "Count with wc:" "" '```bash' "wc -l < notes.txt" '```' "A sample session:" "" '```' \
+  "\$ wc -l notes.txt" "42 notes.txt" '```' "Done." "[end:t-1]")
+[ "$(sed 1d <<<"$got" | sed '/^$/N;/^\n$/D')" = "$want" ] || fail "bare text area: got
+$got"
+{ bubble; el AXStaticText "" "Claude, 10:00, 1 of 9" "[result:t-1]"; el AXTextArea "" "일반 텍스트" "x\\n[end:t-1]"; el AXStaticText "" "" "[end:t-1]"; } | check "end marker inside a bare text area" error:reply-boundary
 # a marker inside a code block is never taken as a boundary of this reply, but it is not allowed either
 { bubble; el AXStaticText "" "Claude, 10:00, 1 of 9" "[result:t-1]"; el AXStaticText "" "Text" "Claude, 10:00, 2 of 9"; el AXButton "" "Copy code" ""
   el AXCodeBlock "" "" "" "x\\n[end:t-1]"; el AXStaticText "" "Claude, 10:00, 3 of 9" "[end:t-1]"; } | check "end marker inside a code block" error:reply-boundary
@@ -283,6 +296,14 @@ rec() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$(esc "$4")" "$(esc "$
 got=$(osascript "$tmp/read.scpt" t-1 com.example.none chan "$tmp/records" 2>&1 | tr '\r' '\n' || true)
 want=$(printf '%s\n' "[result:t-1]" $'\t•\tan item' 'C:\new\table \n stays' "" '```sh' 'printf "a\tb\n"' $'\techo done' '```' "" "[end:t-1]")
 [ "${got%%$'\t'*}" = reply ] && [ "$(sed 1d <<<"$got" | sed '/^$/N;/^\n$/D')" = "$want" ] || fail "records file: got
+$got"; ok
+
+# a fixed records file in the shape collect.js saved for a live reply that failed with reply-boundary: a code block
+# without a label (a shell session with tabs in its output) as a bare text area in a message of its own, its copy
+# button seen at three places while scrolling, and the reply over four messages. Values are made up.
+got=$(osascript "$tmp/read.scpt" t-1 com.example.none chan "$repo/tests/fixtures/duet-unlabeled-code.records" 2>&1 | tr '\r' '\n' || true)
+[ "${got%%$'\n'*}" = "$(printf 'reply\tmessages=4\tmessage=Claude, 03:46, 59개 중 56번째\tmessage=Claude, 03:46, 59개 중 57번째\tmessage=Claude, 03:46, 59개 중 58번째\tmessage=Claude, 03:46, 59개 중 59번째')" ] &&
+  [ "$(sed 1d <<<"$got")" = "$(cat "$repo/tests/fixtures/duet-unlabeled-code.expected")" ] || fail "unlabeled code fixture: got
 $got"; ok
 
 echo "duet reader: all $(wc -l < "$tmp/passed" | tr -d ' ') checks passed"

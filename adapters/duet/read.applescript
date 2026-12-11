@@ -14,8 +14,8 @@
 -- channel each time (the header's "N개 중 M번째": same N, M one higher). If a user bubble, a message out of that
 -- order or with a header that cannot be read, a marker of another tag or attempt on any line, or an unknown
 -- container appears before the end marker, nothing is returned.
--- A code block is a scroll area around a text area; it comes back inside a code fence, with the language label Duet
--- shows between its copy button and the code.
+-- A code block is a scroll area around a text area, or, without a language label, a text area right in the list; it
+-- comes back inside a code fence, with the language label Duet shows between its copy button and the code.
 -- The end marker counts only as the last line of an element (or as the last row of a table, where Markdown puts a
 -- line written right under a table), and only if nothing but buttons, UI labels, and a date line follows it inside
 -- the same message.
@@ -434,10 +434,16 @@ on replyFrom(recs, tag)
 			-- buttons are never read
 		else if r is "AXStaticText" and my isCodeLabel(recs, j) then
 			-- the language label above a code block goes on its opening fence
-		else if r is "AXCodeBlock" then
+		else if r is in {"AXCodeBlock", "AXTextArea"} then
+			-- a code block without a language label is a text area right in the message list (described as plain
+			-- text), holding the code as its value; its copy button comes after it
 			set lang to ""
 			if j > 1 and my isCodeLabel(recs, j - 1) then set lang to my trimmed(val of item (j - 1) of recs)
-			set t to tbl of rec
+			if r is "AXCodeBlock" then
+				set t to tbl of rec
+			else
+				set t to v
+			end if
 			-- the template asks for no markers inside code blocks; one there is never taken as a boundary
 			repeat with l in paragraphs of t
 				if my isMarkerLine(contents of l) then return "error:reply-boundary"
