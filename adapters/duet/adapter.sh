@@ -51,7 +51,7 @@ tab_fix="turn off window tabbing for Duet and restart it (defaults write $APP_ID
 
 cmd=${1:-}; shift || true
 case $cmd in
-  about) echo "Claude Duet (unofficial): supported; channel \"$CHANNEL\"" ;;
+  about) echo "Claude Duet (unofficial): supported; channel \"$CHANNEL\"; AppleScript time limit ${TIMEOUT}s" ;;
   template) cat "$here/reply.md" ;;
   status)
     r=$(osa open.applescript "$APP_ID" "$CHANNEL" status)
@@ -75,21 +75,37 @@ case $cmd in
       reply) printf '%s\n' "$r" ;;   # the raw reply follows on the next lines
       *) code "$head" ;;
     esac ;;
-  check)
-    ok=0
-    echo "duet: AppleScript time limit ${TIMEOUT}s"
-    if command -v defaults >/dev/null; then
-      tm=$(defaults read "$APP_ID" AppleWindowTabbingMode 2>/dev/null || echo "not set")
-      if [ "$tm" = manual ]; then echo "duet: window tabbing manual"
-      else echo "duet: window tabbing $tm (recommended: defaults write $APP_ID AppleWindowTabbingMode manual, then restart Duet)"; fi
+  preflight)
+    # Everything Duet needs before anything is typed, in order. One line per check: "ok <check>" or
+    # "fail <check> <what the person does next>". Looks only; the core caches a full pass for a short time.
+    if [ "$OSA" = osascript ] && { [ "$(uname -s)" != Darwin ] || ! command -v osascript >/dev/null; }; then
+      echo "fail macos hand-it-off drives Mac apps; run it on macOS."; exit 0
     fi
-    r=$(osa open.applescript "$APP_ID" "$CHANNEL" status); c=$(code "${r%%$'\n'*}")
-    case $c in
-      ready) echo "duet: running; channel window \"$CHANNEL\" is open as its own window" ;;
-      not-open) echo "duet: running; channel window \"$CHANNEL\" is not open (run: hand-it-off open --app duet)"; ok=1 ;;
-      *) echo "duet: $("$0" explain "${c#error:}")"; ok=1 ;;
+    echo "ok macos"
+    r=$(osa preflight.applescript "$APP_ID" "$CHANNEL")
+    case ${r%%$'\n'*} in
+      ok\ *|fail\ *) ;;
+      *) echo "fail check could not run the Duet check ($(code "${r%%$'\n'*}")): $("$0" explain "$(code "${r%%$'\n'*}")")"; exit 0 ;;
     esac
-    exit $ok ;;
+    printf '%s\n' "$r" | while read -r st name detail; do
+      if [ "$st" = ok ]; then echo "ok $name${detail:+ ($detail)}"; continue; fi
+      case $name in
+        installed) echo "fail installed Install the Claude Duet Mac app and sign in (bundle id $APP_ID; another id: set HAND_IT_OFF_DUET_APP_ID)." ;;
+        running) echo "fail running Open Claude Duet and sign in. hand-it-off never starts it for you." ;;
+        automation) echo "fail automation Allow this app to control System Events: System Settings > Privacy & Security > Automation, turn on System Events under the app that runs hand-it-off (Terminal, iTerm, or your agent app). ($detail)" ;;
+        accessibility) echo "fail accessibility Turn on Accessibility for the app that runs hand-it-off (Terminal, iTerm, or your agent app): System Settings > Privacy & Security > Accessibility. Restart that app afterwards." ;;
+        main-window) echo "fail main-window Duet has no main window. Click Duet in the Dock to open it, and sign in if it asks." ;;
+        tabbing) echo "fail tabbing Keep Duet from opening windows as tabs: run  defaults write $APP_ID AppleWindowTabbingMode manual  then quit and reopen Duet." ;;
+        channel) echo "fail channel Create a channel named \"$CHANNEL\" in the Duet sidebar (or set HAND_IT_OFF_DUET_CHANNEL to a channel you use only for this).${detail:+ ($detail)}" ;;
+        window)
+          case $detail in
+            tabbed) echo "fail window The \"$CHANNEL\" window is attached as a tab. In that tab choose Window > Move Tab to New Window, or close the tab." ;;
+            ambiguous) echo "fail window More than one Duet window is titled \"$CHANNEL\". Close the extra one." ;;
+            *) echo "fail window Could not tell the state of the \"$CHANNEL\" window. Look at Duet, then run hand-it-off check again." ;;
+          esac ;;
+        *) echo "fail $name $detail" ;;
+      esac
+    done ;;
   explain)
     case ${1:-} in
       busy:*|frontmost) echo "Duet stayed the frontmost app, so nothing was typed. Switch to another app and run again." ;;

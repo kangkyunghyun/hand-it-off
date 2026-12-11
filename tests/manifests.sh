@@ -42,5 +42,13 @@ for doc in ("GEMINI.md", "docs/snippets/AGENTS.md"):
     listed = sorted(set(re.findall(r"^\s*- (\d): ", (root / doc).read_text(), re.M)))
     need(listed == codes, "%s lists exit codes %s, SKILL.md has %s" % (doc, listed, codes))
 need("--force" in (root / "GEMINI.md").read_text() and "--force" in (root / "docs/snippets/AGENTS.md").read_text(), "exit 5 guidance (retry --force only after the user checked) missing")
+# relative links in the Markdown files point at files that exist
+import os
+for md in [p for p in root.rglob("*.md") if ".git" not in p.parts and "tests" not in p.parts]:
+    for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", md.read_text()):
+        if re.match(r"[a-z]+:", target):
+            continue
+        need((md.parent / target).exists(), "%s links to %s, which does not exist" % (md.relative_to(root), target))
+need((root / "LICENSE").exists() and "MIT License" in (root / "LICENSE").read_text(), "LICENSE (MIT) is missing")
 print("manifests: SKILL.md, marketplace, extension, and CHANGELOG agree on %s %s" % (name, version))
 PY

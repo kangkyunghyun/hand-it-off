@@ -6,6 +6,7 @@
 
 When the user asks to hand a task off to an agent app on this Mac (for example "ask Duet", "hand this to Duet"):
 
+0. Run `hand-it-off check --app duet` first. If it exits 6, give the printed steps to the user, in order, and wait until they are done.
 1. Write the request as plain, self-contained text: the task, the scope, and the shape of the result. Send only what the user asked to hand off.
 2. Run `hand-it-off ask --app duet` with the request on standard input. It can take minutes; run it in the background if you can.
 3. Exit codes:
@@ -15,4 +16,5 @@ When the user asks to hand a task off to an agent app on this Mac (for example "
    - 3: timeout; run `hand-it-off wait <id>` later.
    - 4: done marker without a result; run `hand-it-off retry <id>`, then `post <id>`.
    - 5: the send may have gone out. Do not send again: ask the user to check the dedicated app window. Only if the user confirms nothing was sent, run `retry <id> --force`, then `post <id>`.
+   - 6: setup needed; nothing was sent. Give the printed steps to the user in order, then run `hand-it-off check --app duet` again.
 4. Never type into the app yourself, and never use the user's main conversation in the app. Run `hand-it-off help` for all commands.

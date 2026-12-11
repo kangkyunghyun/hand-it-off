@@ -73,6 +73,7 @@ adapter() { "$ADAPTER" "$@" 2>&1 || true; }
 
 explain() { # explain <result code>: print the adapter's next step and exit 2
   local m; m=$(adapter explain "$1" | head -n 1)
+  forget_preflight   # something went wrong with the app: check the setup again next time
   die "${m:-the $APP adapter returned $1}"
 }
 
@@ -86,6 +87,48 @@ until_free() { # until_free <adapter args...>: rerun while the app is busy, up t
     sleep "$BUSY_POLL"
   done
 }
+# preflight: everything the app needs, checked before anything is sent or read. A full pass is cached for
+# PREFLIGHT_TTL seconds per version, app, and app settings, so commands stay fast; any failure, any app error,
+# a new version, or changed settings check again. Exit 6 with the steps a person has to do, in order.
+PREFLIGHT_TTL=$(setting PREFLIGHT_TTL 600)
+[[ $PREFLIGHT_TTL =~ ^[0-9]+$ ]] || PREFLIGHT_TTL=600
+preflight_file() { echo "$WORKDIR/.preflight-$APP"; }
+preflight_key() {
+  local up; up=$(printf '%s' "$APP" | tr 'a-z-' 'A-Z_')
+  printf '%s %s %s' "$(version)" "$APP" "$(env | grep "^${VAR}_${up}_" | LC_ALL=C sort | cksum | cut -d' ' -f1)"
+}
+forget_preflight() { [ -z "$ADAPTER" ] || rm -f "$(preflight_file)"; }
+preflight() { # preflight [show]: return when the app is ready; otherwise print the guide and exit 6
+  local f r first fails n=0 line t now
+  f=$(preflight_file); now=$(date +%s)
+  if [ "${1:-}" != show ] && [ -f "$f" ]; then
+    t=$(sed -n 2p "$f")
+    if [ "$(sed -n 1p "$f")" = "$(preflight_key)" ] && [[ $t =~ ^[0-9]+$ ]] && [ $(( now - t )) -lt "$PREFLIGHT_TTL" ]; then return 0; fi
+  fi
+  r=$(adapter preflight); first=${r%%$'\n'*}
+  case $first in error:*) explain "$first" ;; ok\ *|fail\ *) ;; *) die "the $APP adapter did not report its setup checks ($first)" ;; esac
+  if [ "${1:-}" = show ]; then
+    printf '%s\n' "$r" | while read -r st name rest; do
+      if [ "$st" = ok ]; then echo "  ok    $name${rest:+ $rest}"; else echo "  todo  $name"; fi
+    done
+  fi
+  fails=$(printf '%s\n' "$r" | grep '^fail ' || true)
+  if [ -z "$fails" ]; then
+    if mkdir -p "$WORKDIR" 2>/dev/null; then printf '%s\n%s\n' "$(preflight_key)" "$now" > "$f"; fi
+    return 0
+  fi
+  rm -f "$f"
+  {
+    echo "$NAME: $APP is not set up yet, so nothing was sent or read. Do these in order:"
+    while IFS= read -r line; do
+      n=$((n + 1)); line=${line#fail }
+      echo "  $n. ${line#* }"
+    done <<<"$fails"
+    echo "Then run: $NAME check --app $APP"
+  } >&2
+  exit 6
+}
+
 # gate: the core's own check right before every send, from the adapter's status. The app must not be
 # frontmost (busy, so wait) and the input box must be empty (otherwise stop: it may be someone's draft).
 gate() {
@@ -263,6 +306,7 @@ wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done 
   local id=$1 limit=${2:-1800} every=${3:-15} start left app
   valid_id "$id"; start=$(date +%s)
   app=$(sent_field "$id" app); [ -z "$app" ] || use_app "$app"   # read from the app it was sent to
+  [ "$(state "$id")" != sent ] || preflight   # only reading from the app needs it set up
   while :; do
     case $(state "$id") in
       done)
@@ -400,7 +444,7 @@ usage() {
   cat <<EOF
 $NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; not affiliated with any app vendor.
 
-  $NAME check                          check the app, its dedicated window, and the settings
+  $NAME check                          check the setup and show what to do (also: setup)
   $NAME init                           create the work folder
   $NAME open                           open the app's dedicated window if it is missing
   $NAME ask [id|-] [limit] [interval]  new + post + wait; the request comes on standard input
@@ -420,7 +464,8 @@ $NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; n
 
 Every command takes --app <app> (default: ${VAR}_APP, else duet). wait uses the app the id was sent to.
 Exit codes for ask, post, and wait: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout,
-4 done marker without result, 5 the send may have gone out (uncertain): never send again without the user checking the app first.
+4 done marker without result, 5 the send may have gone out (uncertain): never send again without the user checking the app first,
+6 setup needed: nothing was sent; give the printed steps to the user, then run check.
 Work folder: $WORKDIR
 Apps:
 EOF
@@ -441,18 +486,19 @@ cmd=${1:-help}; shift || true
 case $cmd in help|-h|--help|version|--version|install-skill|update) ;; *) use_app "$APP" ;; esac
 
 case $cmd in
-  check)
-    ok=0
-    if [ -d "$WORKDIR" ]; then echo "work folder: $WORKDIR"; else echo "work folder: $WORKDIR (missing; run $NAME init)"; ok=1; fi
-    echo "app: $APP ($(adapter about | head -n 1))"
-    "$ADAPTER" check || ok=1
-    exit $ok ;;
+  check|setup)
+    echo "$NAME $(version), app: $APP ($(adapter about | head -n 1))"
+    echo "work folder: $WORKDIR"
+    preflight show
+    mkdir -p "$IN" "$OUT"
+    echo "ready: nothing to set up for $APP" ;;
   init) mkdir -p "$IN" "$OUT"; echo "created $IN and $OUT. Next: $NAME open, then $NAME check" ;;
-  open) open_window; echo "$APP: dedicated window ready" ;;
+  open) preflight; open_window; echo "$APP: dedicated window ready" ;;
   new) new_id "${1:-}" ;;
-  post) post "${1:?usage: post <id>}" ;;
+  post) preflight; post "${1:?usage: post <id>}" ;;
   ask)
     req=${1:--}; [ "$req" = - ] && req=""
+    preflight   # before anything is saved or sent
     id=$(new_id "$req")
     note "id $id (if this times out, continue with: $NAME wait $id)"
     post "$id"

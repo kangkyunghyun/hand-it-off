@@ -22,7 +22,7 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 
 ## Use it
 
-1. Write the request as plain text: what to do, the scope, and the shape of the result (list, table, length). Keep it self-contained; the app does not see this conversation.
+1. Make sure setup passed (above). Then write the request as plain text: what to do, the scope, and the shape of the result (list, table, length). Keep it self-contained; the app does not see this conversation.
 2. Run `ask` with the request on standard input. It sends, waits, and saves the reply. It can take minutes (longer while the user is using the app), so run it in the background if you can.
 
    ```bash
@@ -41,21 +41,15 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 | 3 | Timeout | Files are kept. Run `hand-it-off wait <id>` later |
 | 4 | Done marker without a result | `hand-it-off retry <id>`, then `post <id>` |
 | 5 | The send may have gone out (uncertain) | Do not retry without the user. Tell the user to check the dedicated app window. `wait <id>` still saves a reply if one comes. Only if the user confirms nothing was sent: `retry <id> --force`, then `post <id>` |
+| 6 | Setup needed; nothing was sent | Give the printed steps to the user in order, wait until they are done, then run `check` again |
 
 `ask` prints the id first (stderr). The pieces are separate commands too: `new` saves a request and prints its id, `post <id>` sends it, `wait <id> [limit] [interval]` waits (default 1800 s, every 15 s; it uses the app the id was sent to), `status` lists requests, `retry <id>` moves the last attempt aside without deleting it (an uncertain send needs `--force`, and only after the user checked), `prompt <id>` prints the message `post` would type. Every command takes `--app <app>`. `hand-it-off help` lists everything.
 
 Ask for one message without code blocks; the message `post` types already says so. Duet splits a reply that contains a code block into several messages, and a split reply is not saved. If file contents are needed, ask for them in the reply body.
 
-## First run with Duet
+## Setup comes first
 
-If `hand-it-off check --app duet` exits non-zero, walk the user through these once. The user does steps 2 to 4 by hand; do not change app settings yourself.
-
-1. `hand-it-off init` creates the work folder.
-2. The user creates a channel in Duet named `hand-it-off` (or sets `HAND_IT_OFF_DUET_CHANNEL` to an existing channel used only for this). Duet turns spaces into `-` and drops brackets.
-3. The user enables the app that runs the commands (Terminal, iTerm, the agent app) in System Settings > Privacy & Security > Accessibility, and allows control of System Events when macOS asks.
-4. Recommended: stop Duet from opening the channel window as a tab of the main window, then restart Duet. `defaults write com.anthropic.aibo.macOS AppleWindowTabbingMode manual` (undo: `defaults delete com.anthropic.aibo.macOS AppleWindowTabbingMode`).
-5. `hand-it-off open --app duet` opens the channel in its own window (the sidebar's "Open in New Window" action). The window stays open; the user can minimize it. `ask` opens it again only when it is missing, for example after Duet restarts.
-6. `hand-it-off check --app duet` exits 0.
+Before the first request in a conversation, run `hand-it-off check --app duet`. It looks only and changes nothing. If it exits 6, setup is missing: pass the printed steps to the user as they are, in order, and wait. The user does them by hand (create the channel, grant Accessibility and Automation, set window tabbing, open Duet and sign in); do not change app or system settings yourself. Run `check` again after the user says they are done. Every command that sends or reads runs the same check and exits 6 without sending anything, so treat exit 6 from `ask` the same way.
 
 ## What the command does and never does
 
@@ -80,6 +74,7 @@ Environment variables win over `~/.config/hand-it-off/config` (`KEY=VALUE` lines
 | `HAND_IT_OFF_DUET_CHANNEL` | `hand-it-off` |
 | `HAND_IT_OFF_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
 | `HAND_IT_OFF_OSA_TIMEOUT` | `30` (seconds per AppleScript call) |
+| `HAND_IT_OFF_PREFLIGHT_TTL` | `600` (seconds a passed setup check is remembered) |
 
 ## Limits
 

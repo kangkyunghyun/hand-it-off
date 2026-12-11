@@ -11,6 +11,7 @@
       "name": "hand-it-off",
       "source": "./",
       "description": "Hand a task to an agent app on this Mac (Claude Duet now) and bring back its reply. Unofficial; not affiliated with Anthropic or Meta. macOS only.",
+      "license": "MIT",
       "strict": false,
       "keywords": [
         "delegation",

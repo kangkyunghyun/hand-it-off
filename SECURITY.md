@@ -11,6 +11,20 @@
 - If a send may have gone out but could not be confirmed, the command exits with code 5 and refuses `retry` without `--force`, so an agent does not send the same request twice without the user checking first.
 - No network access of its own and no telemetry. `update` runs `git fetch` and `git pull --ff-only` in the checkout.
 
+## Permissions you grant
+
+- Accessibility (System Settings > Privacy & Security > Accessibility) for the app that runs hand-it-off: Terminal, iTerm, or your agent app.
+- Automation of System Events for the same app (macOS asks once; System Settings > Privacy & Security > Automation).
+- `hand-it-off check` lists what is still missing, in order, and changes nothing.
+
+## Letting Claude Code run it without asking
+
+Claude Code asks before each command. To let it send, wait, and check without asking, while still asking for `update`, `install-skill`, and `retry`, add this to your settings:
+
+```json
+{ "permissions": { "allow": ["Bash(hand-it-off ask *)", "Bash(hand-it-off post *)", "Bash(hand-it-off wait *)", "Bash(hand-it-off status *)", "Bash(hand-it-off check *)"] } }
+```
+
 ## Reporting a vulnerability
 
 Please do not open a public issue. Use GitHub's private vulnerability reporting on this repository (Security > Report a vulnerability). Include the macOS version, the app and its version, and the steps to reproduce.

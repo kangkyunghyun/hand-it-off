@@ -28,7 +28,7 @@ $1
 about) echo "Fake app" ;;
 template) printf '[req {{TAG}}]\n{{BODY}}\nstart [result:{{TAG}}] end [end:{{TAG}}] or [failed:{{TAG}}]\n' ;;
 explain) echo "next step for \$2" ;;
-check) echo "$name: fine" ;;
+preflight) printf 'ok macos\nok channel\n' ;;
 open) echo ready ;;
 status) printf 'ready\nfrontmost=no\ninput=empty\n' ;;
 send) cp "\$2" "$tmp/typed"; echo sent ;;
@@ -236,10 +236,44 @@ set +e; env -u HAND_IT_OFF_APP HAND_IT_OFF_CONFIG="$tmp/config2" "$h" open >/dev
 grep -q '^other open' "$tmp/calls" || fail "default app from config"; ok
 fake ''
 
-# check: work folder plus the adapter's own lines and exit code
-run check; [ "$code" = 0 ] && grep -q 'fake: fine' <<<"$out" && grep -q 'app: fake (Fake app)' <<<"$out" || fail "check: $out"; ok
-fake "check) echo 'fake: not ready'; exit 1 ;;"
-run check; [ "$code" = 1 ] && grep -q 'not ready' <<<"$out" || fail "check not ready"; ok
+# setup checks (preflight): check shows every line; a failure stops every command before anything is sent
+run check; [ "$code" = 0 ] && grep -q 'ok    macos' <<<"$out" && grep -q 'app: fake (Fake app)' <<<"$out" && grep -q 'ready: nothing to set up' <<<"$out" || fail "check: $out"; ok
+run setup; [ "$code" = 0 ] || fail "setup alias"; ok
+fake "preflight) printf 'ok macos\nfail running Open the app.\nok tabbing\nfail channel Create the channel.\n' ;;"
+run check; [ "$code" = 6 ] && grep -q 'todo  running' <<<"$out" || fail "check with failures: $code $out"; ok
+# the guide lists only the missing steps, numbered, in the adapter's order
+grep -q '1. Open the app.' <<<"$out" && grep -q '2. Create the channel.' <<<"$out" && ! grep -q '3\.' <<<"$out" \
+  && [ "$(grep -n 'Open the app' <<<"$out" | cut -d: -f1)" -lt "$(grep -n 'Create the channel' <<<"$out" | cut -d: -f1)" ] || fail "guide order: $out"; ok
+inbox_count() { find "$W/inbox" -type f | wc -l | tr -d ' '; }
+for c in "ask pf1 3 1" "post t1" "open" "wait t5 1 1"; do
+  : > "$tmp/calls"; n_in=$(inbox_count); read -ra cmd <<<"$c"
+  set +e; out=$(echo x | "$h" "${cmd[@]}" 2>&1); code=$?; set -e
+  [ "$code" = 6 ] && grep -q 'nothing was sent' <<<"$out" && ! grep -qE '^fake (open|status|send|read|template)' "$tmp/calls" && [ "$(inbox_count)" = "$n_in" ] \
+    || fail "$c with setup missing: $code $out $(cat "$tmp/calls")"
+done; ok
+[ ! -e "$W/inbox/pf1.md" ] || fail "ask saved a request although setup is missing"; ok
+# wait on a finished id needs no setup (nothing is read from the app)
+run wait a1 1 1; [ "$code" = 0 ] || fail "wait on a done id should not need setup: $code"; ok
+# an adapter error result is not a setup check
+fake "preflight) echo error:not-implemented ;; explain) echo 'not implemented here' ;;"
+run check; [ "$code" = 2 ] && grep -q 'not implemented here' <<<"$out" || fail "preflight error: $code $out"; ok
+# cache: a full pass is remembered, so the next command does not check again ...
+fake ''
+rm -f "$W/.preflight-fake"; run check
+: > "$tmp/calls"; echo x | "$h" new c2 >/dev/null; run post c2
+[ "$code" = 0 ] && ! grep -q '^fake preflight' "$tmp/calls" || fail "cached pass not used: $(cat "$tmp/calls")"; ok
+# ... but changed app settings, a zero TTL, a different version, or an app error check again
+: > "$tmp/calls"; echo x | "$h" new c3 >/dev/null
+set +e; HAND_IT_OFF_FAKE_CHANNEL=other "$h" post c3 >/dev/null 2>&1; set -e
+grep -q '^fake preflight' "$tmp/calls" || fail "changed setting did not check again"; ok
+: > "$tmp/calls"; echo x | "$h" new c4 >/dev/null
+set +e; HAND_IT_OFF_PREFLIGHT_TTL=0 "$h" post c4 >/dev/null 2>&1; set -e
+grep -q '^fake preflight' "$tmp/calls" || fail "TTL 0 did not check again"; ok
+run check; sed -i.bak '1s/^[^ ]*/0.0.0/' "$W/.preflight-fake"; : > "$tmp/calls"; echo x | "$h" new c5 >/dev/null; run post c5
+grep -q '^fake preflight' "$tmp/calls" || fail "a different version did not check again"; ok
+run check; fake "send) echo error:send-button-not-found ;;"; echo x | "$h" new c6 >/dev/null; run post c6
+[ "$code" = 2 ] && [ ! -e "$W/.preflight-fake" ] || fail "an app error should forget the cached pass"; ok
+fake '' 
 fake ''
 
 # help lists the bundled adapters (the real ones too); status lists requests with their app
