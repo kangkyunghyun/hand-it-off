@@ -17,7 +17,7 @@ When you change README.md, change README.ko.md in the same commit (see AGENTS.md
 - The core retries only `busy:frontmost` and `busy:slow`; any other busy answer stops at once. Duet's send script reads the input again before giving up with a busy answer: if it no longer holds exactly the typed text (someone may have sent it), the answer is `uncertain` instead, so an automatic retry can never send the request twice.
 - Duet: `HAND_IT_OFF_OSA_TIMEOUT` is at least 20 seconds, so the send script always has 10 seconds to spare after pressing. A smaller value is raised to 20, and `check` says so.
 - Duet: the reader rejects anything with text after the end marker inside its message, including a second table, an element whose value is empty but that holds text, and a described element.
-- Duet: after pressing Send, the input is found again on every check (Duet may rebuild it, and a stale reference failed to read), and the request showing up as the user's message also counts as sent. An uncertain answer now carries its reason (`uncertain:<reason>`), and the core keeps it in `outbox/<id>.sent`.
+- Duet: after pressing Send, the input is found again on every check (Duet may rebuild it, and a stale reference failed to read), and a new user message carrying the attempt's tag also counts as sent. Only messages beyond those counted right before the press count, so an older message with the same marker (the same id posted again) never makes a failed send look sent; if the list cannot be read before the press, only the input check is used. An uncertain answer now carries its reason (`uncertain:<reason>`), and the core keeps it in `outbox/<id>.sent`.
 - Duet: a reply whose end marker line came alone as Duet's next message (seen after a table) is read. Only a message that is exactly the end marker counts; anything else is still a split.
 - Exit code 4 (done marker without a result) no longer suggests `retry` and `post`: the app already finished the work, so the guidance is the outbox and the user.
 - Explanations for errors while reading say the request was already sent and must not be sent again (`explain <code> read`); before, a closed window during reading said nothing was sent.
@@ -25,6 +25,7 @@ When you change README.md, change README.ko.md in the same commit (see AGENTS.md
 ### Added
 
 - `tests/duet-read.sh`: tests the Duet reader's boundary rules with made-up message-list elements (macOS only).
+- `tests/duet-send.sh`: tests the Duet send script's decision after pressing Send (macOS only).
 
 ## 0.1.0 (2026-12-11)
 

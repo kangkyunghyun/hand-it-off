@@ -204,28 +204,51 @@ on clearOurs(t, msg)
 	if my sameText(my attr(t, "AXValue"), msg) then my clearInput(t)
 end clearOurs
 
--- requestShown: a user message in the dedicated window whose first line ends with the first line of our message
--- (which carries this attempt's tag). Any error looking counts as not shown.
-on requestShown(w, firstLine)
+-- bubbleCount: how many user messages carry our first line (which holds this attempt's tag). texts holds one
+-- {description, value} pair per user message; Duet keeps the text in the description, after a speaker label
+-- ("나: ..."), so a first line that ends with ours counts. Pure: tests call it with made-up texts.
+on bubbleCount(texts, firstLine)
+	set n to 0
+	repeat with pair in texts
+		set hit to false
+		repeat with v in (contents of pair)
+			set v to contents of v
+			if v is not "" then
+				if (paragraph 1 of v) ends with firstLine then set hit to true
+			end if
+		end repeat
+		if hit then set n to n + 1
+	end repeat
+	return n
+end bubbleCount
+
+-- requestCount: bubbleCount over the dedicated window's user messages, or -1 when the list cannot be read
+on requestCount(w, firstLine)
 	try
 		set cv to my findMessages(w, 0)
-		if cv is missing value then return false
+		if cv is missing value then return -1
+		set texts to {}
 		tell application "System Events" to set kids to UI elements of cv
 		repeat with k in kids
 			set k to contents of k
-			if (my attr(k, "AXIdentifier")) is "aibo-user-bubble" then
-				-- Duet keeps the text in the description, after a speaker label ("나: ..."); look at the value too
-				repeat with v in {my attr(k, "AXDescription"), my attr(k, "AXValue")}
-					set v to contents of v
-					if v is not "" then
-						if (paragraph 1 of v) ends with firstLine then return true
-					end if
-				end repeat
-			end if
+			if (my attr(k, "AXIdentifier")) is "aibo-user-bubble" then set end of texts to {my attr(k, "AXDescription"), my attr(k, "AXValue")}
 		end repeat
+		return my bubbleCount(texts, firstLine)
+	on error
+		return -1
 	end try
-	return false
-end requestShown
+end requestCount
+
+-- pressedResult: after the press, "sent" if the input is empty again (leftText "" or missing value; "?" when it
+-- could not be read), or if more user messages carry our first line than right before the press. An older message
+-- with the same marker (the same id posted again, from another work folder for example) is in the baseline, so it
+-- never counts. Without a baseline (-1) or a count (-1) the message check is not used. Otherwise "". Pure.
+on pressedResult(leftText, baseline, nowCount)
+	if leftText is missing value then return "sent"
+	if (leftText as text) is "" then return "sent"
+	if baseline >= 0 and nowCount > baseline then return "sent"
+	return ""
+end pressedResult
 
 -- findMessages: the message list (identifier chat-collection-view); only looked at, never searched for buttons
 on findMessages(el, depth)
@@ -335,6 +358,9 @@ on run argv
 		return "error:send-not-button"
 	end if
 
+	-- baseline for the check after the press: user messages already carrying our first line (-1: not readable)
+	set firstLine to paragraph 1 of msg
+	set baseline to my requestCount(w, firstLine)
 	-- press only with time to spare: a time limit hit after the press would leave the send uncertain
 	if ((current date) - t0) > (limit - spare) then return my backOff(t, msg, "busy:slow")
 	-- last check right before pressing: nobody came to Duet, and the input holds exactly what we typed
@@ -349,18 +375,17 @@ on run argv
 		return "uncertain:press-failed"
 	end try
 	-- Sent when, within about 6 s, the input is empty again (found afresh each time: Duet may rebuild the composer, and a
-	-- stale reference would fail to read) or our request shows up as the user's message in the message list (its
-	-- first line carries this attempt's tag). Otherwise uncertain, with the reason for the log.
-	set firstLine to paragraph 1 of msg
+	-- stale reference would fail to read) or a new user message carrying our first line (this attempt's tag) shows
+	-- up, compared with the baseline taken before the press. Otherwise uncertain, with the reason for the log.
 	set why to "input-not-cleared"
 	set tp to current date
 	repeat
 		delay 0.5
+		set leftText to "?"
 		set t2 to my findId(w, "chat-input", 0)
 		if t2 is missing value then
 			set why to "input-not-found"
 		else
-			set leftText to "?"
 			tell application "System Events"
 				try
 					-- read directly: a failed read must not look like an empty box
@@ -369,10 +394,10 @@ on run argv
 					set why to "input-unreadable"
 				end try
 			end tell
-			if leftText is missing value then return "sent"
-			if (leftText as text) is "" then return "sent"
 		end if
-		if my requestShown(w, firstLine) then return "sent"
+		set nowCount to -1
+		if baseline >= 0 then set nowCount to my requestCount(w, firstLine)
+		if my pressedResult(leftText, baseline, nowCount) is "sent" then return "sent"
 		if ((current date) - tp) >= 6 then exit repeat
 	end repeat
 	return "uncertain:" & why
