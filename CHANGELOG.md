@@ -4,7 +4,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 When you change README.md, change README.ko.md in the same commit (see AGENTS.md).
 
-## Unreleased
+## 0.1.1 (2026-12-11)
 
 ### Fixed
 
