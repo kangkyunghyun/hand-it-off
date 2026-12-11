@@ -130,7 +130,7 @@ fake ''
 # the core's gate before every send: status must say not frontmost and an empty input
 fake "status) printf 'ready\nfrontmost=no\ninput=text\n' ;;"
 : > "$tmp/calls"; echo x | "$h" new g1 >/dev/null; run post g1
-[ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/g1.sending" ] && grep -q 'input-not-empty' <<<"$out" || fail "gate input: $code $out"; ok
+[ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/img1.sending" ] && grep -q 'input-not-empty' <<<"$out" || fail "gate input: $code $out"; ok
 fake "status) echo ready ;;"
 : > "$tmp/calls"; echo x | "$h" new g2 >/dev/null; run post g2
 [ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && grep -q 'did not report' <<<"$out" || fail "gate incomplete status: $code $out"; ok
@@ -369,7 +369,57 @@ EOF
 run ask f2 5 1 <<<"x"
 [ "$code" = 0 ] && [ "$(cat "$W/outbox/f2/a-f2-1.md")" = keep ] && [ "$(cat "$W/outbox/f2/b-f2-1.csv")" = first ] && [ ! -e "$W/outbox/f2/c-f2-1.md" ] || fail "conflicts: $code $(ls "$W/outbox/f2")"; ok
 r="$W/outbox/f2.md"
-grep -q "already exists and was kept" "$r" && grep -q 'two files with this name' "$r" && grep -q '^- not saved: c-f2-1.md has no' "$r" && grep -q '^never closed$' "$r" || fail "conflict list: $(cat "$r")"; ok
+grep -q "already exists and was kept" "$r" && grep -q 'two files named b-f2-1.csv' "$r" && grep -q '^- not saved: c-f2-1.md has no' "$r" && grep -q '^never closed$' "$r" || fail "conflict list: $(cat "$r")"; ok
+# images as text: an SVG is saved as it is (with a warning for scripts and external references); a small PNG or JPEG
+# comes as base64 and is saved only if it decodes, carries the right signature, and fits HAND_IT_OFF_MAX_IMAGE_BYTES
+big=$({ printf '\211PNG\r\n\032\n'; head -c 200 /dev/zero; } | base64 | tr -d '\n')
+png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+cat > "$tmp/reply.txt" <<EOF
+[result:TAG]
+[file:bars-TAG.svg]
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="3" height="9"/></svg>
+[end-file:bars-TAG.svg]
+[file:risky-TAG.svg]
+<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/a.png"/></svg>
+[end-file:risky-TAG.svg]
+[file:dot-TAG.png;base64]
+
+${png:0:40}
+${png:40}
+
+[end-file:dot-TAG.png;base64]
+[file:fake-TAG.jpg;base64]
+$png
+[end-file:fake-TAG.jpg;base64]
+[file:bad-TAG.png;base64]
+not*base64
+[end-file:bad-TAG.png;base64]
+[file:big-TAG.png;base64]
+$big
+[end-file:big-TAG.png;base64]
+[file:enc-TAG.svg;base64]
+$(printf '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>\n' | base64 | tr -d '\n')
+[end-file:enc-TAG.svg;base64]
+[file:notsvg-TAG.svg;base64]
+$png
+[end-file:notsvg-TAG.svg;base64]
+[file:other-g0-1.png;base64]
+$png
+[end-file:other-g0-1.png;base64]
+[end:TAG]
+EOF
+HAND_IT_OFF_MAX_IMAGE_BYTES=100 run ask img1 5 1 <<<"x"
+[ "$code" = 0 ] || fail "images ask: $code $out"; ok
+r="$W/outbox/img1.md"
+grep -qF '<rect width="3" height="9"/>' "$W/outbox/img1/bars-img1-1.svg" && grep -q '^- saved: .*/bars-img1-1.svg ([0-9]* bytes)$' "$r" || fail "svg: $(cat "$r")"; ok
+[ -f "$W/outbox/img1/risky-img1-1.svg" ] && grep -q 'risky-img1-1.svg (.*warning: it contains a script or an external reference' "$r" || fail "svg warning: $(cat "$r")"; ok
+printf '%s' "$png" | base64 --decode | cmp -s - "$W/outbox/img1/dot-img1-1.png" && grep -q '^- saved: .*/dot-img1-1.png (70 bytes)$' "$r" || fail "png: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/fake-img1-1.jpg" ] && grep -q '^- not saved: fake-img1-1.jpg does not start with the jpg file signature$' "$r" || fail "signature: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/bad-img1-1.png" ] && grep -q '^- not saved: bad-img1-1.png is not valid base64$' "$r" || fail "invalid base64: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/big-img1-1.png" ] && grep -q '^- not saved: big-img1-1.png is larger than 100 bytes' "$r" || fail "size limit: $(cat "$r")"; ok
+grep -q '^<svg xmlns' "$W/outbox/img1/enc-img1-1.svg" && grep -q '^- saved: .*/enc-img1-1.svg ([0-9]* bytes)$' "$r" || fail "base64 svg: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/notsvg-img1-1.svg" ] && grep -q '^- not saved: notsvg-img1-1.svg does not start with an <svg' "$r" || fail "svg check: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/other-g0-1.png" ] && grep -qF '[file:other-g0-1.png;base64]' "$r" && ! grep -qF 'dot-img1-1.png;base64' "$r" || fail "other tag image: $(cat "$r")"; ok
 # a reply without sections is saved as it is, with no folder and no list
 printf '[result:TAG]\nplain answer\n[end:TAG]\n' > "$tmp/reply.txt"
 run ask f3 5 1 <<<"x"

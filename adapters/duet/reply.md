@@ -11,5 +11,8 @@ How to reply:
 3. Then write the result in Markdown, in the language of the request. Write every source as a full plain-text URL (https://...) next to the fact it supports, not as linked text: link addresses are lost when the reply is read.
 4. Send the whole reply as one message. Do not use code blocks: a code block splits the reply into several messages and then it cannot be received. If file contents are needed, paste them into the body without a code block.
 5. The last line of the reply is exactly [end:{{TAG}}] and nothing else, with an empty line before it (right under a table, it would become a table row).
-6. If the request asks for a file: for a .md or .csv file, write its full contents in the reply between a line [file:<name>] and a line [end-file:<name>], each with an empty line before and after it. <name> ends with -{{TAG}} before the extension, for example table-{{TAG}}.md. For any other file (an image, a PDF), attach it as usual with -{{TAG}} at the end of its name, and write a line [attachment:<name>] for it; it cannot be received, so it stays in this chat.
+6. If the request asks for a file, name it <name>-{{TAG}}.<extension> (for example table-{{TAG}}.md) and write its full contents in the reply between a line [file:<file name>] and a line [end-file:<file name>], each with an empty line before and after it:
+   - .md or .csv: the text as it is.
+   - an image: the base64 of the file on one line, with the name followed by ;base64, for example [file:chart-{{TAG}}.svg;base64]. Make charts and diagrams as .svg, which stays small. Use a .png or .jpg only when the request needs a raster image, and keep it to a few kilobytes: a long reply may not be received.
+   For any other file (a PDF), attach it as usual and write a line [attachment:<file name>]; it cannot be received, so it stays in this chat.
 7. If you cannot do the request, make the first line [failed:{{TAG}}], give the reason in one line, and end with [end:{{TAG}}].

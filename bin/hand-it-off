@@ -8,6 +8,7 @@
 #   HAND_IT_OFF_WORKDIR    work folder for requests and results             default ~/.local/share/hand-it-off
 #   HAND_IT_OFF_BUSY_WAIT  seconds to wait while the app is in use          default 300
 #   HAND_IT_OFF_CONFIG     config file with KEY=VALUE lines (never run)     default ~/.config/hand-it-off/config
+#   HAND_IT_OFF_MAX_IMAGE_BYTES  largest base64 image saved from a reply      default 524288
 #   HAND_IT_OFF_<APP>_*    adapter settings, for example HAND_IT_OFF_DUET_CHANNEL
 #
 # Files in the work folder:
@@ -323,14 +324,19 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   fi
 }
 
-# save_files <id> <tag>: a reply may carry text files and name attachments (see docs/adapters.md, "Files"):
-#   [file:<name>] ... [end-file:<name>]   a text file's contents, saved to outbox/<id>/<name>
-#   [attachment:<name>]                   a file the app attached that cannot be read; listed only
-# Only names of this attempt (<stem>-<tag>.md or .csv) are saved, so an older attempt's or another request's
-# file never mixes in; other sections stay in the result as text. An existing file is never overwritten.
+# save_files <id> <tag>: a reply may carry files as text and name attachments (see docs/adapters.md, "Files"):
+#   [file:<name>] ... [end-file:<name>]                 a .md, .csv, or .svg file's contents
+#   [file:<name>;base64] ... [end-file:<name>;base64]   a small .svg, .png, or .jpg image as base64
+#   [attachment:<name>]                                 a file the app attached that cannot be read; listed only
+# Only names of this attempt (<stem>-<tag>.<ext>) are saved, to outbox/<id>/<name>, so an older attempt's or another
+# request's file never mixes in; other sections stay in the result as text. An existing file is never overwritten.
+# A base64 image must decode cleanly, start like its type (PNG or JPEG signature, or an <svg or <?xml tag), and be
+# at most MAX_IMAGE_BYTES.
 # The sections leave the result, and a "Files" list goes at its end.
+MAX_IMAGE_BYTES=$(setting MAX_IMAGE_BYTES 524288)
+[[ $MAX_IMAGE_BYTES =~ ^[0-9]+$ ]] || MAX_IMAGE_BYTES=524288
 save_files() {
-  local id=$1 tag=$2 d="$scratch/files" kind n name why dest list=""
+  local id=$1 tag=$2 d="$scratch/files" kind n name why dest src b64 sig list=""
   grep -qE '\[(file|attachment):' "$OUT/$id.md" || return 0
   rm -rf "$d"; mkdir "$d"
   awk -v d="$d" -v tag="$tag" '
@@ -340,9 +346,15 @@ save_files() {
       if (index(t, "[" k ":") == 1 && substr(t, length(t)) == "]") return substr(t, length(k) + 3, length(t) - length(k) - 3)
       return ""
     }
-    function ours(nm,   e, suf) {
+    # kind(<name>): "file" for <stem>-<tag>.md/.csv/.svg, "base64" for <stem>-<tag>.svg/.png/.jpg/.jpeg;base64, else ""
+    function kind(nm,   k, e, suf) {
+      k = "file"
+      if (substr(nm, length(nm) - 6) == ";base64") { k = "base64"; nm = substr(nm, 1, length(nm) - 7) }
       e = nm; sub(/^.*\./, "", e); suf = "-" tag "." e
-      return nm ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ && (e == "md" || e == "csv") && length(nm) > length(suf) && substr(nm, length(nm) - length(suf) + 1) == suf
+      if (nm !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || length(nm) <= length(suf) || substr(nm, length(nm) - length(suf) + 1) != suf) return ""
+      if (k == "file" && (e == "md" || e == "csv" || e == "svg")) return k
+      if (k == "base64" && (e == "svg" || e == "png" || e == "jpg" || e == "jpeg")) return k
+      return ""
     }
     function flush_rest(   i) { for (i = 1; i <= nb; i++) print buf[i] > (d "/rest"); nb = 0 }
     {
@@ -353,7 +365,8 @@ save_files() {
       }
       buf[++nb] = $0
       if (mark($0, "end-file") != open) next
-      if (!ours(open)) { print "ignored\t" open > (d "/list"); flush_rest(); open = ""; next }
+      k = kind(open)
+      if (k == "") { print "ignored\t" open > (d "/list"); flush_rest(); open = ""; next }
       # the contents: without blank lines around them, and without a code fence around all of them
       first = 2; last = nb - 1
       while (first <= last && buf[first] ~ /^[ \t]*$/) first++
@@ -362,22 +375,45 @@ save_files() {
       n++; printf "" > (d "/" n)
       for (i = first; i <= last; i++) print buf[i] > (d "/" n)
       close(d "/" n)
-      print "file\t" open "\t" n > (d "/list"); nb = 0; open = ""
+      nm = open; sub(/;base64$/, "", nm)
+      print k "\t" nm "\t" n > (d "/list"); nb = 0; open = ""
     }
     END { if (open != "") { print "unclosed\t" open > (d "/list"); flush_rest() } }' "$OUT/$id.md"
   [ -f "$d/list" ] || return 0
   mkdir -p "$OUT/$id"
   while IFS=$'\t' read -r kind name n; do
+    dest="$OUT/$id/$name"; src="$d/$n"; why=""
     case $kind in
-      file)
-        dest="$OUT/$id/$name"
-        if grep -qxF "saved $name" "$d/done" 2>/dev/null; then why="not saved: this reply has two files with this name"
-        elif ( set -C; cat "$d/$n" > "$dest" ) 2>/dev/null; then echo "saved $name" >> "$d/done"; why="saved: $dest ($(wc -c < "$dest" | tr -d ' ') bytes)"
-        else why="not saved: $dest already exists and was kept"; fi ;;
+      base64)
+        b64=$(tr -d ' \t\r\n' < "$src")
+        if ! [[ $b64 =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || [ $(( ${#b64} % 4 )) != 0 ]; then why="not saved: $name is not valid base64"
+        elif [ $(( ${#b64} * 3 / 4 )) -gt $(( MAX_IMAGE_BYTES + 2 )) ] || ! printf '%s' "$b64" | base64 --decode > "$src.bin" 2>/dev/null; then
+          why="not saved: $name is larger than $MAX_IMAGE_BYTES bytes or could not be decoded"
+        elif [ "$(wc -c < "$src.bin")" -gt "$MAX_IMAGE_BYTES" ]; then why="not saved: $name is larger than $MAX_IMAGE_BYTES bytes"
+        else
+          sig=$(head -c 8 "$src.bin" | od -An -tx1 | tr -d ' \n')
+          case $name:$sig in
+            *.png:89504e470d0a1a0a) src="$src.bin" ;;
+            *.jpg:ffd8ff*|*.jpeg:ffd8ff*) src="$src.bin" ;;
+            *.svg:*) if LC_ALL=C tr -d '\357\273\277' < "$src.bin" | LC_ALL=C sed -n '/[^[:space:]]/{p;q;}' | grep -qE '^[[:space:]]*<(svg|\?xml)'; then src="$src.bin"
+                     else why="not saved: $name does not start with an <svg or <?xml tag"; fi ;;
+            *) why="not saved: $name does not start with the ${name##*.} file signature" ;;
+          esac
+        fi ;;
       attachment) why="not received: $name was attached in the app; save it from the dedicated window" ;;
-      ignored) why="not saved: $name is not named <name>-$tag.md or <name>-$tag.csv, so it stays in the text above" ;;
+      ignored) why="not saved: $name is not <name>-$tag.md, .csv, or .svg, or <name>-$tag.svg, .png, or .jpg with ;base64, so it stays in the text above" ;;
       unclosed) why="not saved: $name has no [end-file:$name] line, so it stays in the text above" ;;
     esac
+    if [ -z "$why" ]; then
+      if grep -qxF "saved $name" "$d/done" 2>/dev/null; then why="not saved: this reply has two files named $name"
+      elif ( set -C; cat "$src" > "$dest" ) 2>/dev/null; then
+        echo "saved $name" >> "$d/done"; why="saved: $dest ($(wc -c < "$dest" | tr -d ' ') bytes)"
+        # an SVG can run scripts or load from the network when opened in a browser: saved as is, with a warning
+        if [[ $name == *.svg ]] && grep -qiE '<script|on[a-z]+[[:space:]]*=|href[[:space:]]*=[[:space:]]*["'"'"']?(https?:|//|javascript:)|url\([[:space:]]*["'"'"']?(https?:|//)' "$dest"; then
+          why="$why; warning: it contains a script or an external reference, so do not open it in a browser before checking it"
+        fi
+      else why="not saved: $dest already exists and was kept"; fi
+    fi
     list="$list- $why"$'\n'
   done < "$d/list"
   sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}' "$d/rest" 2>/dev/null > "$d/body" || : > "$d/body"
