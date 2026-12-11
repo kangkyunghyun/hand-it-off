@@ -1,6 +1,6 @@
 interface:
   display_name: "hand-it-off"
-  short_description: "Hand a task to the Claude Duet Mac app and bring back its reply (unofficial, macOS only)"
+  short_description: "Hand a task to an agent app on this Mac (Claude Duet today) and bring back its reply (unofficial, macOS only)"
   default_prompt: "Use $hand-it-off to hand this research task to Duet and bring back the result."
 policy:
   allow_implicit_invocation: true

@@ -10,6 +10,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 for d in .claude/skills .agents/skills; do
   head -n 2 "$HOME/$d/hand-it-off/SKILL.md" | grep -q '^name: hand-it-off$' || fail "SKILL.md not readable in $d"
   [ -x "$HOME/$d/hand-it-off/scripts/hand-it-off.sh" ] || fail "script not executable in $d"
+  help=$("$HOME/$d/hand-it-off/scripts/hand-it-off.sh" help)
+  grep -q '^  duet: ' <<<"$help" && grep -q '^  muse: ' <<<"$help" || fail "adapters not found through the link in $d"
 done
 grep -q unchanged <<<"$("$repo/install.sh")" || fail "second run should be a no-op"
 rm "$HOME/.agents/skills/hand-it-off"; mkdir "$HOME/.agents/skills/hand-it-off"

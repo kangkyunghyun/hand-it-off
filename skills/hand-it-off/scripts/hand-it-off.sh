@@ -1,54 +1,91 @@
 #!/usr/bin/env bash
-# hand-it-off: hand a task to the Claude Duet Mac app and save its tagged chat reply. macOS only.
-# Unofficial; not affiliated with Anthropic.
+# hand-it-off: hand a task to an agent app on this Mac and save its tagged reply. macOS only.
+# App-neutral core. Each app is an adapter in ../adapters/<app>/adapter.sh (see docs/adapters.md).
+# Unofficial; not affiliated with any app vendor.
 #
 # Settings (environment first, then the config file, then defaults):
-#   HAND_IT_OFF_WORKDIR    work folder for requests and results   default ~/.local/share/hand-it-off
-#   HAND_IT_OFF_CHANNEL    dedicated Duet channel (window title)    default hand-it-off
-#   HAND_IT_OFF_APP_ID     Duet bundle id                           default com.anthropic.aibo.macOS
-#   HAND_IT_OFF_BUSY_WAIT  seconds to wait while Duet is in use     default 300
-#   HAND_IT_OFF_CONFIG     config file with KEY=VALUE lines         default ~/.config/hand-it-off/config
+#   HAND_IT_OFF_APP        adapter to use when --app is not given          default duet
+#   HAND_IT_OFF_WORKDIR    work folder for requests and results             default ~/.local/share/hand-it-off
+#   HAND_IT_OFF_BUSY_WAIT  seconds to wait while the app is in use          default 300
+#   HAND_IT_OFF_CONFIG     config file with KEY=VALUE lines (never run)     default ~/.config/hand-it-off/config
+#   HAND_IT_OFF_<APP>_*    adapter settings, for example HAND_IT_OFF_DUET_CHANNEL
 #
 # Files in the work folder:
 #   inbox/<id>.md        request
 #   outbox/<id>.sending  send in progress (a directory, so only one sender wins)
-#   outbox/<id>.sent     sent; holds the tag of this attempt
+#   outbox/<id>.sent     sent; records the app and the tag of this attempt
 #   outbox/<id>.md       result
 #   outbox/<id>.done     result complete (always written after the result)
-#   outbox/<id>.failed   Duet could not do it; one line with the reason
+#   outbox/<id>.failed   the app could not do it; one line with the reason
 set -euo pipefail
 
 NAME=hand-it-off
-VAR=HAND_IT_OFF   # prefix of the setting names above
+VAR=HAND_IT_OFF   # prefix of every setting name
 
 hint=""
 die() { echo "$NAME: $*" >&2; [ -z "$hint" ] || echo "$NAME: $hint" >&2; exit 2; }
 note() { echo "$NAME: $*" >&2; }
 
-setting() { # setting <KEY> <default>: environment, else config file, else default
-  local env="${VAR}_$1" v
-  v=${!env-}
-  if [ -z "$v" ] && [ -f "$CONFIG" ]; then
-    v=$(sed -n "s/^${VAR}_$1=//p" "$CONFIG" | tail -n 1)
-    v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
-  fi
-  v=${v:-$2}
-  case $v in \~/*) v="$HOME/${v#\~/}" ;; esac
-  printf '%s' "$v"
-}
+# Export config file values that the environment does not set. The file is read, never executed.
 cfg_env="${VAR}_CONFIG"
 CONFIG=${!cfg_env:-$HOME/.config/$NAME/config}
+if [ -f "$CONFIG" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    key=${line%%=*}; val=${line#*=}
+    [[ $line == *=* && $key =~ ^${VAR}_[A-Z0-9_]+$ ]] || continue
+    [ -z "${!key+x}" ] || continue
+    val=${val%\"}; val=${val#\"}; val=${val%\'}; val=${val#\'}
+    case $val in \~/*) val="$HOME/${val#\~/}" ;; esac
+    export "$key=$val"
+  done < "$CONFIG"
+fi
+setting() { local k="${VAR}_$1"; printf '%s' "${!k:-$2}"; }
 WORKDIR=$(setting WORKDIR "$HOME/.local/share/$NAME")
-CHANNEL=$(setting CHANNEL "$NAME")
-APP_ID=$(setting APP_ID com.anthropic.aibo.macOS)
 BUSY_WAIT=$(setting BUSY_WAIT 300)
 BUSY_POLL=$(setting BUSY_POLL 5)
-osa_env="${VAR}_OSASCRIPT"
-OSA=${!osa_env:-osascript}   # tests replace osascript with a fake
+APP=$(setting APP duet)
 here=$(cd "$(dirname "$0")" && pwd -P)
+ADAPTERS=$(setting ADAPTER_DIR "$here/../adapters")   # tests point this at fake adapters
 IN="$WORKDIR/inbox"; OUT="$WORKDIR/outbox"
+ADAPTER=""
 
 valid_id() { [[ $1 =~ ^[A-Za-z0-9._-]+$ ]] || die "an id may contain only letters, digits, '.', '_' and '-': $1"; }
+
+apps() { local d; for d in "$ADAPTERS"/*/adapter.sh; do [ -x "$d" ] && basename "$(dirname "$d")"; done; return 0; }
+use_app() { # use_app <name>: select the adapter
+  if ! [[ $1 =~ ^[a-z0-9-]+$ ]] || [ ! -x "$ADAPTERS/$1/adapter.sh" ]; then
+    die "unknown app \"$1\". Available: $(apps | paste -sd, -)"
+  fi
+  APP=$1; ADAPTER="$ADAPTERS/$1/adapter.sh"
+}
+adapter() { "$ADAPTER" "$@" 2>&1 || true; }
+
+explain() { # explain <result code>: print the adapter's next step and exit 2
+  local m; m=$(adapter explain "$1" | head -n 1)
+  die "${m:-the $APP adapter returned $1}"
+}
+
+until_free() { # until_free <adapter args...>: rerun while the app is busy, up to BUSY_WAIT seconds
+  local r start waited=""; start=$(date +%s)
+  while :; do
+    r=$(adapter "$@")
+    case $r in busy:*) ;; *) printf '%s' "$r"; return 0 ;; esac
+    if [ $(( $(date +%s) - start )) -ge "$BUSY_WAIT" ]; then printf '%s' "$r"; return 0; fi
+    [ -n "$waited" ] || { note "$APP is in use (${r#busy:}); waiting up to ${BUSY_WAIT}s"; waited=1; }
+    sleep "$BUSY_POLL"
+  done
+}
+busy_die() { die "$APP stayed in use for ${BUSY_WAIT}s, so nothing was sent. $(adapter explain "$1" | head -n 1)"; }
+
+open_window() { # make the dedicated window ready; adapters never close it
+  local r; r=$(until_free open)
+  case $r in
+    ready) ;;
+    opened) note "opened the dedicated $APP window. It stays open; minimize it or move it aside." ;;
+    busy:*) busy_die "$r" ;;
+    *) explain "${r%%$'\n'*}" ;;
+  esac
+}
 
 state() { # state <id> -> done | failed | sent | sending | new | none
   if [ -e "$OUT/$1.done" ]; then echo "done"
@@ -59,62 +96,20 @@ state() { # state <id> -> done | failed | sent | sending | new | none
   else echo none; fi
 }
 
-render() { # render <tag> <request file>: the message typed into Duet
+render() { # render <tag> <request file> <template file>
   local body; body=$(mktemp)
   awk 'NR==1 && $0=="---" {fm=1; next} fm && $0=="---" {fm=0; next} !fm' "$2" > "$body"
   awk -v tag="$1" -v bf="$body" '
     function rep(s, a, b,   i, o) { o = ""; while ((i = index(s, a)) > 0) { o = o substr(s, 1, i - 1) b; s = substr(s, i + length(a)) } return o s }
     $0 == "{{BODY}}" { while ((getline l < bf) > 0) print l; close(bf); next }
-    { print rep($0, "{{TAG}}", tag) }' "$here/../templates/reply.md"
+    { print rep($0, "{{TAG}}", tag) }' "$3"
   rm -f "$body"
 }
-
-tab_help() {
-  echo "the window \"$CHANNEL\" is attached as a tab of another Duet window, so nothing was sent or read. Either turn off window tabbing for Duet and restart it (defaults write $APP_ID AppleWindowTabbingMode manual), or choose Window > Move Tab to New Window once in that tab."
-}
-
-explain() { # explain <osascript output>: print the next step for a failure and exit 2
-  case $1 in
-    *"-1743"*) die "this app may not control System Events. Allow it in System Settings > Privacy & Security > Automation, then run again. ($1)" ;;
-    *"-1719"*|*"-25211"*|*"assistive"*|*"보조 접근"*|*"손쉬운 사용"*)
-      die "Accessibility permission is missing. Enable the app that runs this command (Terminal, iTerm, your agent app) in System Settings > Privacy & Security > Accessibility, then run again. ($1)" ;;
-    error:app-not-running) die "Duet is not running. Open Duet and sign in, then run again. (bundle id $APP_ID; change it with ${VAR}_APP_ID)" ;;
-    error:no-window) die "Duet has no window. Click Duet in the Dock to open one, then run again." ;;
-    error:channel-not-found) die "no channel named \"$CHANNEL\" in the Duet sidebar. Create it once in Duet (New channel), or set ${VAR}_CHANNEL to an existing channel used only for this skill. Nothing was sent to the main conversation." ;;
-    error:channel-window-not-found) die "the window \"$CHANNEL\" is not open, so nothing was sent or read (the main conversation is never used). Run: $NAME.sh open" ;;
-    error:ambiguous-window) die "more than one Duet window is titled \"$CHANNEL\", so nothing was sent or read. Close the extra one (for example, the main window showing that channel) and run again." ;;
-    error:channel-tabbed) die "$(tab_help)" ;;
-    error:open-action-not-found|error:window-not-opened) die "could not open \"$CHANNEL\" in its own window ($1). In the Duet sidebar, right-click the channel and choose Open in New Window, then run again." ;;
-    error:input-not-found) die "the input box (identifier chat-input) was not found in \"$CHANNEL\". Make sure the window shows the conversation. If it keeps failing, a Duet update may have changed the identifiers." ;;
-    error:set-value-failed) die "could not type into the Duet input box. Check that Duet responds, then run again." ;;
-    error:send-button-not-found|error:send-not-button) die "the Send button (identifier Send) was not found; the typed text was cleared and nothing was sent ($1). A Duet update may have changed the identifiers." ;;
-    error:mail-button-refused) die "the button found carries an email recipient or draft marker, so it was not pressed and the typed text was cleared. Look at the Duet window." ;;
-    error:messages-not-found) die "the message list (identifier chat-collection-view) was not found in \"$CHANNEL\"." ;;
-    busy:*|error:duet-in-use) die "Duet stayed in use for ${BUSY_WAIT}s (it was the frontmost app, or its input box had text), so nothing was sent. Run again later." ;;
-    *) die "unexpected result: $1" ;;
-  esac
-}
-
-osa() { "$OSA" "$here/$1" "${@:2}" 2>&1 || true; }
-
-until_free() { # until_free <script> <args...>: rerun while Duet is in use, up to BUSY_WAIT seconds
-  local r start; start=$(date +%s)
-  while :; do
-    r=$(osa "$@")
-    case $r in busy:*|error:duet-in-use) ;; *) printf '%s' "$r"; return 0 ;; esac
-    if [ $(( $(date +%s) - start )) -ge "$BUSY_WAIT" ]; then printf '%s' "$r"; return 0; fi
-    [ -n "${waited-}" ] || { note "Duet is in use (${r#*:}); waiting up to ${BUSY_WAIT}s"; waited=1; }
-    sleep "$BUSY_POLL"
-  done
-}
-
-open_window() { # open the dedicated window if it is missing; never close it
-  local r; r=$(until_free open.applescript "$APP_ID" "$CHANNEL")
-  case $r in
-    already-open) ;;
-    opened) note "opened \"$CHANNEL\" in its own window. It stays open; minimize it or move it aside." ;;
-    *) explain "$r" ;;
-  esac
+template() { # template <file>: write the adapter's template to a file, or stop
+  local c
+  adapter template > "$1"
+  c=$(head -n 1 "$1")
+  case $c in error:*) explain "$c" ;; esac
 }
 
 next_attempt() { # 1 + number of earlier sends of this id (.sent and the .sent.old-* left by retry)
@@ -122,50 +117,50 @@ next_attempt() { # 1 + number of earlier sends of this id (.sent and the .sent.o
   for f in "$OUT/$1.sent" "$OUT/$1".sent.old-*; do [ -e "$f" ] && n=$((n + 1)); done
   echo $((n + 1))
 }
-sent_tag() { sed -n 's/^tag=//p' "$OUT/$1.sent" 2>/dev/null | tail -n 1; }
+sent_field() { [ -f "$OUT/$1.sent" ] || return 0; sed -n "s/^$2=//p" "$OUT/$1.sent" | tail -n 1; }
 
 reserved=""
 release() { [ -z "$reserved" ] || rmdir "$reserved" 2>/dev/null || true; reserved=""; }
-trap release EXIT
+scratch=$(mktemp -d)
+trap 'release; rm -rf "$scratch"' EXIT
 
-post() { # post <id>: send inbox/<id>.md to the dedicated window
-  local id=$1 tag msg r
+post() { # post <id>: send inbox/<id>.md through the selected app
+  local id=$1 tag tpl msg r
   valid_id "$id"
   [ -f "$IN/$id.md" ] || die "inbox/$id.md does not exist. Create it with: $NAME.sh new"
   [ "$(state "$id")" = new ] || die "$id was already sent or finished (state $(state "$id")). Use wait or status."
   mkdir "$OUT/$id.sending" 2>/dev/null || die "another process is sending $id"
   reserved="$OUT/$id.sending"   # released on any exit unless the send is recorded below
-  hint="inbox/$id.md is kept; after fixing this, run: $NAME.sh post $id"
+  hint="inbox/$id.md is kept; after fixing this, run: $NAME.sh post $id --app $APP"
   tag="$id-$(next_attempt "$id")"   # a new tag per attempt, so an older attempt's reply is never read as this one
+  tpl="$scratch/template"; msg="$scratch/message"
+  template "$tpl"
+  render "$tag" "$IN/$id.md" "$tpl" > "$msg"
   open_window
-  msg=$(mktemp)
-  render "$tag" "$IN/$id.md" > "$msg"
-  r=$(until_free send.applescript "$msg" "$APP_ID" "$CHANNEL")
-  rm -f "$msg"
+  r=$(until_free send "$msg")
   case $r in
-    sent|error:still-in-input)
-      printf 'sent=%s\ntag=%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$tag" > "$OUT/$id.sent"
+    sent|uncertain)
+      printf 'sent=%s\napp=%s\ntag=%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$APP" "$tag" > "$OUT/$id.sent"
       release; hint=""
-      if [ "$r" = sent ]; then note "sent $id (tag $tag)"; return 0; fi
-      # Send was pressed but the text stayed. It may have gone out, so it is recorded as sent and never resent here.
+      if [ "$r" = sent ]; then note "sent $id to $APP (tag $tag)"; return 0; fi
+      # It may have gone out, so it is recorded as sent and never resent here.
       echo "uncertain=1" >> "$OUT/$id.sent"
-      die "Send was pressed but the input box still holds the text; it may or may not have been sent, so it is not resent. wait $id reads the reply if one arrives. Otherwise look at the Duet window, clear the input, and run retry $id then post $id." ;;
-    *) explain "$r" ;;
+      die "send was pressed but $APP did not confirm it; the message may or may not have gone out, so it is not resent. wait $id reads the reply if one arrives. Otherwise look at the $APP window, clear its input, and run retry $id then post $id." ;;
+    busy:*) busy_die "$r" ;;
+    *) explain "${r%%$'\n'*}" ;;
   esac
 }
 
 last_read=""
 read_reply() { # read the reply once; 0 when a result or failure was saved, 1 when still waiting
   local id=$1 tag r head body tmp
-  tag=$(sent_tag "$id"); [ -n "$tag" ] || tag=$id
-  r=$(osa read.applescript "$tag" "$APP_ID" "$CHANNEL")
+  tag=$(sent_field "$id" tag); [ -n "$tag" ] || tag=$id
+  r=$(adapter read "$tag")
   head=${r%%$'\n'*}; last_read=$head
   case $head in
-    done|failed) body=${r#*"$head"}; body=${body#$'\n'} ;;
-    waiting|partial|error:start-not-visible) return 1 ;;
-    error:reply-split|error:reply-boundary|error:duplicate-tag)
-      die "the reply for $tag did not end inside one Duet message, so nothing was saved ($head). Duet may have split it (code blocks do this) or another message got in between. Ask for a reply without code blocks, then run retry $id and post $id." ;;
-    *) explain "$r" ;;
+    done|failed) body=${r#"$head"}; body=${body#$'\n'} ;;
+    waiting|waiting:*|partial) return 1 ;;
+    *) hint="files are kept. To send again: $NAME.sh retry $id, then $NAME.sh post $id"; explain "$head" ;;
   esac
   tmp=$(mktemp)
   # bullets ("<tab>•<tab>") become Markdown list items; trailing spaces and leading blank lines go
@@ -178,8 +173,9 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
 }
 
 wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done marker without result
-  local id=$1 limit=${2:-1800} every=${3:-15} start left
+  local id=$1 limit=${2:-1800} every=${3:-15} start left app
   valid_id "$id"; start=$(date +%s)
+  app=$(sent_field "$id" app); [ -z "$app" ] || use_app "$app"   # read from the app it was sent to
   while :; do
     case $(state "$id") in
       done)
@@ -193,7 +189,7 @@ wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done 
     esac
     left=$(( limit - ($(date +%s) - start) ))
     if [ "$left" -le 0 ]; then
-      echo "timeout after ${limit}s: state $(state "$id")${last_read:+, last read $last_read}. Files are kept; run wait $id again later. If it stays at waiting, look at the Duet window. On error:start-not-visible, scroll the channel window up to the start of the reply, then wait again."
+      echo "timeout after ${limit}s: state $(state "$id")${last_read:+, last read $last_read}. Files are kept; run wait $id again later. If it stays at waiting, look at the $APP window. On waiting:start-not-visible, scroll the dedicated window up to the start of the reply, then wait again."
       exit 3
     fi
     sleep $(( left < every ? left : every ))
@@ -214,11 +210,11 @@ new_id() { # new [id] < request: write inbox/<id>.md and print the id
 
 usage() {
   cat <<EOF
-$NAME: hand a task to the Claude Duet Mac app and save the reply. Unofficial; not affiliated with Anthropic.
+$NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; not affiliated with any app vendor.
 
-  $NAME.sh check                          check Duet, the dedicated window, and the settings
+  $NAME.sh check                          check the app, its dedicated window, and the settings
   $NAME.sh init                           create the work folder
-  $NAME.sh open                           open the dedicated channel window if it is missing
+  $NAME.sh open                           open the app's dedicated window if it is missing
   $NAME.sh ask [id|-] [limit] [interval]  new + post + wait; the request comes on standard input
   $NAME.sh new [id]                       save a request (standard input) and print its id
   $NAME.sh post <id>                      send a saved request
@@ -227,33 +223,36 @@ $NAME: hand a task to the Claude Duet Mac app and save the reply. Unofficial; no
   $NAME.sh retry <id>                     move the last attempt aside so the id can be posted again
   $NAME.sh prompt <id>                    print the message that post would type
 
-Exit codes: 0 done, 1 Duet reported failure, 2 error (the message says what to do), 3 timeout, 4 done marker without result.
-Work folder: $WORKDIR   Channel: $CHANNEL
+Every command takes --app <app> (default: ${VAR}_APP, else duet). wait uses the app the id was sent to.
+Exit codes: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout, 4 done marker without result.
+Work folder: $WORKDIR
+Apps:
 EOF
+  local a; for a in $(apps); do echo "  $a: $("$ADAPTERS/$a/adapter.sh" about 2>/dev/null | head -n 1)"; done
 }
 
+# --app <app> or --app=<app> may appear anywhere
+args=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --app) [ $# -ge 2 ] || die "--app needs a value"; APP=$2; shift 2 ;;
+    --app=*) APP=${1#--app=}; shift ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+set -- ${args[@]+"${args[@]}"}
 cmd=${1:-help}; shift || true
+case $cmd in help|-h|--help) ;; *) use_app "$APP" ;; esac
+
 case $cmd in
   check)
     ok=0
     if [ -d "$WORKDIR" ]; then echo "work folder: $WORKDIR"; else echo "work folder: $WORKDIR (missing; run $NAME.sh init)"; ok=1; fi
-    if command -v defaults >/dev/null; then
-      tm=$(defaults read "$APP_ID" AppleWindowTabbingMode 2>/dev/null || echo "not set")
-      if [ "$tm" = manual ]; then echo "window tabbing: manual"
-      else echo "window tabbing: $tm (recommended: defaults write $APP_ID AppleWindowTabbingMode manual, then restart Duet)"; fi
-    fi
-    ws=$(osa open.applescript "$APP_ID" "$CHANNEL" status)
-    case $ws in
-      standalone) echo "Duet: running; window \"$CHANNEL\": open as its own window" ;;
-      not-open) echo "Duet: running; window \"$CHANNEL\": not open (run $NAME.sh open; create the channel in Duet first if needed)"; ok=1 ;;
-      tabbed) echo "Duet: running; window \"$CHANNEL\": attached as a tab. $(tab_help)"; ok=1 ;;
-      ambiguous) echo "Duet: running; window \"$CHANNEL\": more than one window has this title"; ok=1 ;;
-      error:app-not-running) echo "Duet: not running ($APP_ID)"; ok=1 ;;
-      *) echo "Duet: could not check ($ws)"; ok=1 ;;
-    esac
+    echo "app: $APP ($(adapter about | head -n 1))"
+    "$ADAPTER" check || ok=1
     exit $ok ;;
   init) mkdir -p "$IN" "$OUT"; echo "created $IN and $OUT. Next: $NAME.sh open, then $NAME.sh check" ;;
-  open) open_window; echo "window \"$CHANNEL\": open" ;;
+  open) open_window; echo "$APP: dedicated window ready" ;;
   new) new_id "${1:-}" ;;
   post) post "${1:?usage: post <id>}" ;;
   ask)
@@ -264,7 +263,10 @@ case $cmd in
     wait_id "$id" "${2:-1800}" "${3:-15}" ;;
   wait) wait_id "${1:?usage: wait <id> [limit] [interval]}" "${2:-1800}" "${3:-15}" ;;
   status)
-    for f in "$IN"/*.md; do [ -e "$f" ] || continue; id=$(basename "$f" .md); echo "$id $(state "$id")"; done ;;
+    for f in "$IN"/*.md; do
+      [ -e "$f" ] || continue; id=$(basename "$f" .md)
+      a=$(sent_field "$id" app); echo "$id $(state "$id")${a:+ $a}"
+    done ;;
   retry)
     id=${1:?usage: retry <id>}; valid_id "$id"; ts=$(date +%Y%m%d%H%M%S)
     [ -e "$OUT/$id.sending" ] && die "$id is being sent right now"
@@ -273,7 +275,7 @@ case $cmd in
     echo "$id $(state "$id")" ;;
   prompt)
     id=${1:?usage: prompt <id>}; valid_id "$id"; [ -f "$IN/$id.md" ] || die "inbox/$id.md does not exist"
-    render "$id-$(next_attempt "$id")" "$IN/$id.md" ;;
+    template "$scratch/template"; render "$id-$(next_attempt "$id")" "$IN/$id.md" "$scratch/template" ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 2 ;;
 esac
