@@ -1,12 +1,24 @@
-hand-it-off: Hand tasks from your coding agent to personal agent apps like Claude Duet.
+<div align="center">
 
-![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)
+# hand-it-off
+
+**English** | [한국어](README.ko.md)
+
+[![Release](https://img.shields.io/github/v/release/kangkyunghyun/hand-it-off)](https://github.com/kangkyunghyun/hand-it-off/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)](docs/support.md) [![CI](https://img.shields.io/github/actions/workflow/status/kangkyunghyun/hand-it-off/ci.yml?branch=main&label=CI)](https://github.com/kangkyunghyun/hand-it-off/actions/workflows/ci.yml)
+
+Hand tasks from your coding agent to personal agent apps like Claude Duet.
 
 [![hand-it-off demo](assets/demo.gif)](assets/demo.mp4)
 
-[한국어](README.ko.md)
+[Quick start](#quick-start) | [Commands](docs/cli.md) | [Security](SECURITY.md)
 
-You ask your coding agent (Claude Code, Codex, Antigravity, and others) to "hand this off to Duet". The agent runs `hand-it-off`, which types the request into a dedicated conversation window of the app, waits for the reply, saves it to a local file, and gives it back to your agent. Your main conversation in the app is not touched.
+</div>
+
+You ask your coding agent (Claude Code, Codex, Antigravity, and others) to "hand this off to Duet". The agent runs `hand-it-off`, and:
+
+- **Your main conversation stays clean.** The request goes into a dedicated conversation window of the app, not the one you use.
+- **Nothing is sent twice.** It never resends a request on its own, and sends nothing while a setup step is missing.
+- **The reply comes back as a file.** It waits for the reply, saves it locally, and gives it to your agent.
 
 ## Quick start
 

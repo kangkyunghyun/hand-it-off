@@ -1,12 +1,24 @@
-hand-it-off: 코딩 에이전트가 하던 일을 Claude Duet 같은 개인 에이전트 앱에 넘겨 줍니다.
+<div align="center">
 
-![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey) macOS 전용
+# hand-it-off
+
+[English](README.md) | **한국어**
+
+[![Release](https://img.shields.io/github/v/release/kangkyunghyun/hand-it-off)](https://github.com/kangkyunghyun/hand-it-off/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)](docs/support.md) [![CI](https://img.shields.io/github/actions/workflow/status/kangkyunghyun/hand-it-off/ci.yml?branch=main&label=CI)](https://github.com/kangkyunghyun/hand-it-off/actions/workflows/ci.yml)
+
+코딩 에이전트가 하던 일을 Claude Duet 같은 개인 에이전트 앱에 넘겨 줍니다.
 
 [![hand-it-off 데모](assets/demo.gif)](assets/demo.mp4)
 
-[English](README.md)
+[빠른 시작](#빠른-시작) | [명령](docs/cli.md) | [보안](SECURITY.md)
 
-코딩 에이전트(Claude Code, Codex, Antigravity 등)에게 "이거 Duet에 넘겨"라고 하면 에이전트가 `hand-it-off`를 실행합니다. `hand-it-off`는 앱의 전용 대화 창에 요청을 입력하고 답장을 기다린 뒤 로컬 파일에 저장해 에이전트에게 돌려줍니다. 앱의 메인 대화는 건드리지 않습니다.
+</div>
+
+코딩 에이전트(Claude Code, Codex, Antigravity 등)에게 "이거 Duet에 넘겨"라고 하면 에이전트가 `hand-it-off`를 실행합니다.
+
+- **메인 대화는 그대로입니다.** 요청은 평소 쓰는 대화가 아니라 앱의 전용 대화 창에 들어갑니다.
+- **두 번 보내지 않습니다.** 스스로 요청을 다시 보내지 않고, 준비 단계가 하나라도 빠져 있으면 아무것도 보내지 않습니다.
+- **답장은 파일로 돌아옵니다.** 답장을 기다렸다가 로컬에 저장하고 에이전트에게 돌려줍니다.
 
 ## 빠른 시작
 
