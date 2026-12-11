@@ -103,7 +103,7 @@ osa "read.applescript) echo error:off-screen ;; collect.js) echo partial ;;"
 
 # the collector's own answers: no reply under the request yet, Duet in front, or the start not found keep waiting; other
 # errors stop. Its fields (scroll steps, and whether the list went back to the bottom) go on with any answer
-for m in "waiting|waiting" "waiting:frontmost|waiting:frontmost" "error:start-not-visible|waiting:start-not-visible" "error:reply-gap|error:reply-gap" \
+for m in "waiting|waiting" "waiting:frontmost|waiting:frontmost" "error:start-not-visible|waiting:start-not-visible" "error:reply-gap-up|error:reply-gap-up" "error:reply-gap-down|error:reply-gap-down" \
          "error:start-too-far|error:start-too-far" "error:end-too-far|error:end-too-far" "error:scroll-up-failed|error:scroll-up-failed" "error:scroll-down-failed|error:scroll-down-failed"; do
   osa "read.applescript) echo error:start-not-visible ;; collect.js) echo ${m%%|*} ;;"
   [ "$("$a" read t-1)" = "${m#*|}" ] || fail "collect.js ${m%%|*} -> $("$a" read t-1)"; ok
@@ -129,7 +129,7 @@ for c in automation accessibility app-not-running no-window channel-not-found ch
          open-action-not-found window-not-opened input-not-found input-not-empty set-value-failed send-button-not-found send-not-button \
          mail-button-refused messages-not-found reply-split reply-boundary duplicate-tag unexpected \
          window-state-unknown timeout input-changed end-not-last input-unreadable send-button-not-unique \
-         reply-gap start-too-far end-too-far scroll-up-failed scroll-down-failed; do
+         reply-gap-up reply-gap-down start-too-far end-too-far scroll-up-failed scroll-down-failed; do
   [ -n "$("$a" explain "error:$c")" ] || fail "no explanation for $c"; ok
 done
 [ -n "$("$a" explain busy:frontmost)" ] || fail "no explanation for busy"; ok
@@ -137,7 +137,7 @@ grep -q 'slow' <<<"$("$a" explain busy:slow)" || fail "explanation for busy:slow
 # while reading, the request already went out: no explanation says nothing was sent, and none asks to send again
 for c in automation accessibility app-not-running no-window channel-not-found channel-window-not-found ambiguous-window channel-tabbed \
          messages-not-found window-state-unknown timeout unexpected reply-split reply-boundary duplicate-tag end-not-last \
-         reply-gap start-too-far end-too-far scroll-up-failed scroll-down-failed; do
+         reply-gap-up reply-gap-down start-too-far end-too-far scroll-up-failed scroll-down-failed; do
   m=$("$a" explain "error:$c" read)
   [ -n "$m" ] || fail "no read explanation for $c"
   if grep -qiE 'nothing was (sent|typed|pressed)|retry|post again|send again|run again' <<<"$m"; then fail "read explanation for $c contradicts an already sent request: $m"; fi; ok

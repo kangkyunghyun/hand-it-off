@@ -24,7 +24,7 @@ result, loading settings, and help text.
 The core does not take an adapter's word for the safety rules it can check itself:
 
 - Right before every `send`, it calls `status` and sends only if the window is `ready`, `frontmost=no`, and `input=empty`. `frontmost=yes` makes it wait; `input=text` or a missing line stops it.
-- After a `read`, it checks the raw reply again: the first non-blank line is exactly this attempt's start marker, the last non-blank line is exactly its end marker, no marker of this tag stands on any other line, and no line of its own is another tag's marker (`[result:`, `[failed:`, `[end:`) or a file section line (`[file:`, `[end-file:`) whose name is not this attempt's. Only then does it strip the markers and save. An empty or blank body is saved as a failure, never as a result.
+- After a `read`, it checks the raw reply again: the first non-blank line is exactly this attempt's start marker, the last non-blank line is exactly its end marker, no marker of this tag stands on any other line, and no marker line is another tag's marker (`[result:`, `[failed:`, `[end:`) or a file section line (`[file:`, `[end-file:`) whose name is not this attempt's. A marker line is told the same way as for files: the marker alone on its line once spaces, tabs, and table pipes around it are dropped, so also indented, as a table row, or inside a code fence. Only then does it strip the markers and save. An empty or blank body is saved as a failure, never as a result.
 - Any `send` answer other than `sent`, `busy:<reason>`, or `error:<code>` (including no answer) is treated as `uncertain`.
 
 Before calling an adapter the core exports every `HAND_IT_OFF_*` setting from the config file that is not

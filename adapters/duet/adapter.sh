@@ -161,7 +161,7 @@ case $cmd in
         messages-not-found) echo "the message list was not found in \"$CHANNEL\", so the reply could not be read. $sent Make sure the window shows the conversation, then wait for the reply." ;;
         timeout) echo "reading the \"$CHANNEL\" window did not finish within ${TIMEOUT}s. $sent Check that Duet responds, then wait for the reply." ;;
         unexpected) echo "the Duet reader returned something unexpected. $sent Look at the \"$CHANNEL\" window; the reply is there." ;;
-        *) "$0" explain "$1" ;;   # reply-split, reply-boundary, duplicate-tag, end-not-last, reply-gap, ...: written for reading already
+        *) "$0" explain "$1" ;;   # reply-split, reply-boundary, duplicate-tag, end-not-last, reply-gap-up, ...: written for reading already
       esac
       exit 0
     fi
@@ -192,7 +192,8 @@ case $cmd in
       end-not-last) echo "Duet wrote more after the end marker line, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
       reply-split) echo "Duet's reply runs over more than one message (Duet splits replies with code blocks), so it was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
       reply-boundary) echo "a message from someone else, another request's marker, or an element that cannot be read came between the reply's start and end markers, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
-      reply-gap) echo "the reply's start is above the visible part of the \"$CHANNEL\" window, and scrolling up to it could not show every part in between, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
+      reply-gap-up) echo "while scrolling up the \"$CHANNEL\" window to the start of the reply, it could not tell how far the list moved, so the reply was not saved. Duet did answer: the reply is in that window." ;;
+      reply-gap-down) echo "the start of the reply was found, but going down the \"$CHANNEL\" window to its end, some part in between could not be seen, so the reply was not saved. Duet did answer: the reply is in that window." ;;
       start-too-far) echo "scrolling up the \"$CHANNEL\" window to the start of the reply did not reach it in time, so the reply was not saved. Duet did answer: the reply is in that window. A higher HAND_IT_OFF_OSA_TIMEOUT gives the reader more time (it scrolls for twice that, less the time kept for scrolling back); then wait for the reply again." ;;
       end-too-far) echo "the start of the reply was found, but scrolling down the \"$CHANNEL\" window to its end did not finish in time, so the reply was not saved. Duet did answer: the reply is in that window. A higher HAND_IT_OFF_OSA_TIMEOUT gives the reader more time; then wait for the reply again." ;;
       scroll-up-failed) echo "the message list in the \"$CHANNEL\" window could not be scrolled up while looking for the start of the reply, so the reply was not saved. Duet did answer: the reply is in that window." ;;

@@ -225,13 +225,15 @@ function run(argv) {
   same = (a, b) => st.same(a, b);
   scrollTo = (cv, e) => {
     st.scrolls++; clock += 1000;
+    const was = st.offset;
     if (e.pos < st.offset) st.offset = e.pos;
     else if (e.pos + e.h > st.offset + VH) st.offset = e.h > VH ? e.pos : e.pos + e.h - VH;
     st.offset = Math.max(0, Math.min(max, st.offset));
+    st.down = st.offset > was;
     return true;
   };
   const go = (opts) => {
-    st = { offset: max, scrolls: 0, same: opts.same || ((a, b) => a === b) };
+    st = { offset: opts.at === undefined ? max : opts.at, scrolls: 0, same: opts.same || ((a, b) => a === b) };
     clock = 0;
     const out = walk(CV, 't-1', VT, VH, opts.front || (() => false), opts.walk || 1e9, 1e9);
     const lines = out.split('\n');
@@ -249,16 +251,22 @@ function run(argv) {
     go({ same: (a, b) => a === b && a === els[1] }),
     // out of time after four scrolls up (1 s each, 3 s allowed): the start was not reached, and the list is still put
     // back at the bottom
-    go({ walk: 3000 })
+    go({ walk: 3000 }),
+    // the list shows the start, as Duet leaves it after a long new reply: down to the end, no scrolling up
+    go({ at: 0 }),
+    // the same, but the shift cannot be told on the way down, also with half steps
+    go({ at: 0, same: (a, b) => a === b && !st.down })
   ].join('\n');
 }
 JS
 got=$(osascript -l JavaScript "$tmp/walk-harness.js" "$repo/adapters/duet/collect.js" 2>&1 | tr '\t' ' ')
 want=$(printf '%s\n' "records scroll-steps=5 scroll-restore=ok paragraphs=20 scrolls=8 bottom=true" \
   "waiting:frontmost scroll-steps=2 scroll-restore=stopped paragraphs=0 scrolls=2 bottom=false" \
-  "error:reply-gap scroll-steps=0 scroll-restore=ok paragraphs=0 scrolls=4 bottom=true" \
-  "error:reply-gap scroll-steps=0 scroll-restore=ok paragraphs=0 scrolls=4 bottom=true" \
-  "error:start-too-far scroll-steps=4 scroll-restore=ok paragraphs=0 scrolls=7 bottom=true")
+  "error:reply-gap-up scroll-steps=0 scroll-restore=ok paragraphs=0 scrolls=4 bottom=true" \
+  "error:reply-gap-up scroll-steps=0 scroll-restore=ok paragraphs=0 scrolls=4 bottom=true" \
+  "error:start-too-far scroll-steps=4 scroll-restore=ok paragraphs=0 scrolls=7 bottom=true" \
+  "records scroll-steps=5 scroll-restore=ok paragraphs=20 scrolls=6 bottom=true" \
+  "error:reply-gap-down scroll-steps=1 scroll-restore=ok paragraphs=0 scrolls=6 bottom=true")
 [ "$got" = "$want" ] || fail "collect.js walk:
 got:
 $got

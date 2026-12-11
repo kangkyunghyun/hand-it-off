@@ -282,6 +282,17 @@ read_fail() {
   exit 7
 }
 
+# MARK_AWK: the one awk function that tells a marker line, used by the core's marker check and by save_files alike.
+# mark(<line>, <kind>) is what follows "[<kind>:" up to the closing "]" if the line, without spaces, tabs, and table
+# pipes around it, is exactly such a marker (a line written right under a Markdown table becomes a table row, and
+# a line may be indented or sit inside a code fence); otherwise "".
+MARK_AWK='
+function mark(s, k,   t) {
+  t = s; gsub(/^[ \t|]+|[ \t|]+$/, "", t)
+  if (index(t, "[" k ":") == 1 && substr(t, length(t)) == "]") return substr(t, length(k) + 3, length(t) - length(k) - 3)
+  return ""
+}'
+
 last_read=""
 read_reply() { # read the reply once; 0 when a result or failure was saved, 1 when still waiting
   local id=$1 tag r head body tmp
@@ -303,9 +314,10 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   tmp="$scratch/reply"
   printf '%s\n' "${r#"$head"}" | sed -E $'s/^\t•\t/- /; s/^\t([0-9]+\\.)\t/\\1 /; s/[[:space:]]+$//' > "$tmp"
   local verdict
-  # A marker line of another tag or attempt ([result:], [failed:], [end:]), or a file section line whose name is not
-  # this attempt's (<stem>-<tag>.<ext>), means the reply was mixed with another one: nothing is saved.
-  verdict=$(awk -v tag="$tag" -v ok="[result:$tag]" -v bad="[failed:$tag]" -v end="[end:$tag]" '
+  # A marker line (as save_files tells one: MARK_AWK) of another tag or attempt ([result:], [failed:], [end:]), or a
+  # file section line whose name is not this attempt's (<stem>-<tag>.<ext>), means the reply was mixed with another
+  # one: nothing is saved. A marker line of this tag between the first and the last line is one too many.
+  verdict=$(awk -v tag="$tag" -v ok="[result:$tag]" -v bad="[failed:$tag]" -v end="[end:$tag]" "$MARK_AWK"'
     { t = $0; sub(/^[ \t]+/, "", t); line[NR] = t }
     END {
       first = 0; last = 0
@@ -315,9 +327,14 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
       for (i = first + 1; i < last; i++) {
         t = line[i]
         if (t == ok || t == bad || t == end) { print "extra-marker"; exit }
-        if (t ~ /^\[(result|failed|end):.*\]$/) { print "foreign-marker"; exit }
-        if (t ~ /^\[(file|end-file):.*\]$/) {
-          n = t; sub(/^\[[a-z-]+:/, "", n); sub(/\]$/, "", n); sub(/;base64$/, "", n); sub(/\.[^.]*$/, "", n)
+        for (j = 1; j <= 3; j++) {
+          m = mark(t, j == 1 ? "result" : j == 2 ? "failed" : "end")
+          if (m != "") { print (m == tag ? "extra-marker" : "foreign-marker"); exit }
+        }
+        for (j = 1; j <= 2; j++) {
+          n = mark(t, j == 1 ? "file" : "end-file")
+          if (n == "") continue
+          sub(/;base64$/, "", n); sub(/\.[^.]*$/, "", n)
           if (length(n) <= length(tag) || substr(n, length(n) - length(tag)) != "-" tag) { print "foreign-marker"; exit }
         }
       }
@@ -387,13 +404,7 @@ save_files() {
   rm -rf "$d"; mkdir "$d"
   # the longest base64 text a MAX_IMAGE_BYTES file can have (4 characters per started group of 3 bytes), plus 4
   local groups=$(( (MAX_IMAGE_BYTES + 2) / 3 ))
-  awk -v d="$d" -v tag="$tag" -v maxenc=$(( groups * 4 + 4 )) '
-    # a marker line, alone or as a table row (Markdown takes a line right under a table into the table)
-    function mark(s, k,   t) {
-      t = s; gsub(/^[ \t|]+|[ \t|]+$/, "", t)
-      if (index(t, "[" k ":") == 1 && substr(t, length(t)) == "]") return substr(t, length(k) + 3, length(t) - length(k) - 3)
-      return ""
-    }
+  awk -v d="$d" -v tag="$tag" -v maxenc=$(( groups * 4 + 4 )) "$MARK_AWK"'
     # kind(<name>): "file" for <stem>-<tag>.md/.csv/.svg, "base64" for <stem>-<tag>.svg/.png/.jpg/.jpeg;base64, else ""
     function kind(nm,   k, e, suf) {
       k = "file"

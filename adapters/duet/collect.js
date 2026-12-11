@@ -13,7 +13,8 @@
 // It goes up until the start marker is on screen (or this attempt's request is, with no reply under it yet), then
 // down until the end marker is. Each element is placed by its position in the whole list: the shift of each step is
 // the one most elements on screen before and after agree on, and at least two must. If a shift cannot be told, the
-// walk starts again with steps of half a view, and a second time it fails (reply-gap). The reply counts only if the
+// walk starts again with steps of half a view, and a second time it fails (reply-gap-up while looking for the start,
+// reply-gap-down while going down to the end). The reply counts only if the
 // visible parts and the elements read cover everything from the start marker to the end marker. Scrolling through
 // stops early enough (plan) to leave time to scroll the list back to the bottom afterwards.
 //
@@ -22,7 +23,7 @@
 // order: role<TAB>identifier<TAB>description<TAB>value<TAB>text<TAB>title, with \\, \n, \r and \t escaped
 // (read.applescript reads them back). Other results: waiting (no reply under this attempt's request yet), partial (no
 // end marker yet), waiting:frontmost, or error:<code> (start-not-visible, start-too-far, end-too-far, scroll-up-failed,
-// scroll-down-failed, reply-gap, or a window error before anything was scrolled).
+// scroll-down-failed, reply-gap-up, reply-gap-down, or a window error before anything was scrolled).
 
 ObjC.import('AppKit');
 ObjC.import('ApplicationServices');
@@ -334,7 +335,8 @@ function walk(cv, tag, viewTop, viewHeight, front, walkUntil, restoreUntil) {
       if (!step(false)) break;
     }
     if (!unsure) break;
-    if (round > 0) { err = 'reply-gap'; break; }
+    // (the start not found yet: it was scrolling up; otherwise down, toward the end)
+    if (round > 0) { err = startAt === null ? 'reply-gap-up' : 'reply-gap-down'; break; }
     reach = Math.floor(viewHeight / 2);
   }
   // Duet came to the front: nothing more is moved, and the window may stay where it is
@@ -344,7 +346,7 @@ function walk(cv, tag, viewTop, viewHeight, front, walkUntil, restoreUntil) {
   if (err) return 'error:' + err + fields(restore);
   if (startAt === null) return 'waiting' + fields(restore);
   if (endAt === null) return 'partial' + fields(restore);
-  if (!covered(spans, startAt, endAt)) return 'error:reply-gap' + fields(restore);
+  if (!covered(spans, startAt, endAt)) return 'error:reply-gap-down' + fields(restore); // missed on the way down
   recs.sort((a, b) => a.pos - b.pos);
   return ['records' + fields(restore)].concat(recs.map(r =>
     [r.role, r.ident, r.desc, r.val, r.text, r.title].map(escaped).join('\t'))).join('\n');

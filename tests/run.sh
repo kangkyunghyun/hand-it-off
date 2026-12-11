@@ -112,6 +112,11 @@ check_markers m9 '[result:%s]\n[file:old-f0-1.md]\nolder\n[end-file:old-f0-1.md]
 check_markers m10 '[result:%s]\n[file:x-other-1.png;base64]\n[end:%s]\n' bad foreign-marker      # another tag's image section
 check_markers m11 '[result:%s]\n[file:dot-m11-1.png;base64]\niVBO\n[end-file:dot-m11-1.png;base64]\n[end:%s]\n' ok  # this attempt's
 check_markers m12 '[result:%s]\nsee [file:x-other-1.md] and [end:other-1] inline\n[end:%s]\n' ok   # inside a sentence: text
+# markers are told as save_files tells them: also as a table row, indented, or inside a code fence
+check_markers m13 '[result:%s]\n| a |\n| --- |\n| [file:old-f0-1.md] |\nx\n| [end-file:old-f0-1.md] |  |\n[end:%s]\n' bad foreign-marker
+check_markers m14 '[result:%s]\n \t| [end:other-1] |\n[end:%s]\n' bad foreign-marker
+check_markers m15 '[result:%s]\n    [file:pic-m14-1.png;base64]\n[end:%s]\n' bad foreign-marker   # another attempt (m14), indented
+check_markers m16 '[result:%s]\n| [result:%s] |\n[end:%s]\n' bad extra-marker
 ok
 
 # no end marker yet: timeout (3) with the last read state; waiting:<reason> also keeps polling
@@ -368,6 +373,39 @@ grep -q '^Here are the files.$' "$r" && ! grep -qF '[file:weather' "$r" && ! gre
 grep -q "^- saved: $W/outbox/f1/weather-f1-1.md (" "$r" && grep -q "^- saved: $W/outbox/f1/data-f1-1.csv (27 bytes)$" "$r" &&
   grep -q '^- not saved: ../escape-f1-1.md is not' "$r" &&
   grep -q '^- not received: chart-f1-1.png was attached' "$r" || fail "files list: $(cat "$r")"; ok
+# the same inside a code fence: another attempt's section there is refused, and this attempt's sections written as a
+# table row, indented, or inside a fence are saved
+cat > "$tmp/reply.txt" <<'EOF'
+[result:TAG]
+```
+[file:old-f0-1.md]
+older attempt
+[end-file:old-f0-1.md]
+```
+[end:TAG]
+EOF
+run ask fx2 5 1 <<<"x"
+[ "$code" = 7 ] && grep -q 'foreign-marker' <<<"$out" && [ ! -e "$W/outbox/fx2.md" ] && [ ! -e "$W/outbox/fx2" ] || fail "another attempt's section in a fence: $code $out"; ok
+cat > "$tmp/reply.txt" <<'EOF'
+[result:TAG]
+| [file:row-TAG.md] |
+row file
+| [end-file:row-TAG.md] |  |
+
+    [file:indent-TAG.csv]
+a,b
+    [end-file:indent-TAG.csv]
+
+```
+[file:fence-TAG.md]
+fenced file
+[end-file:fence-TAG.md]
+```
+[end:TAG]
+EOF
+run ask fx3 5 1 <<<"x"
+[ "$code" = 0 ] && [ "$(cat "$W/outbox/fx3/row-fx3-1.md")" = "row file" ] && [ "$(cat "$W/outbox/fx3/indent-fx3-1.csv")" = "a,b" ] &&
+  [ "$(cat "$W/outbox/fx3/fence-fx3-1.md")" = "fenced file" ] || fail "this attempt's sections as a row, indented, in a fence: $code $out $(ls -R "$W/outbox/fx3" 2>&1)"; ok
 # an existing file is kept, a second file with the same name is not saved, an unclosed section stays as text
 mkdir -p "$W/outbox/f2"; echo keep > "$W/outbox/f2/a-f2-1.md"
 cat > "$tmp/reply.txt" <<'EOF'

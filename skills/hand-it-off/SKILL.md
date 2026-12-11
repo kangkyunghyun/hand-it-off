@@ -85,7 +85,7 @@ Environment variables win over `~/.config/hand-it-off/config` (`KEY=VALUE` lines
 ## Limits
 
 - Duet was tested on one Mac with Korean UI. English UI labels are accepted but untested.
-- A reply longer than the window is read by scrolling the dedicated window. If part of it between the markers cannot be seen (`reply-gap`) or scrolling does not reach the start or the end in time (`start-too-far`, `end-too-far`), reading exits 7 and the reply stays in the window. If the user brings the app to the front while it scrolls, it stops and reads again later.
+- A reply longer than the window is read by scrolling the dedicated window. If part of it between the markers cannot be seen (`reply-gap-up`, `reply-gap-down`) or scrolling does not reach the start or the end in time (`start-too-far`, `end-too-far`), reading exits 7 and the reply stays in the window. If the user brings the app to the front while it scrolls, it stops and reads again later.
 - Link addresses are not readable from Duet's window, so the message asks for plain-text URLs. If a result names sources without URLs, say so instead of guessing them.
 - Only `.md`, `.csv`, and small images come back (as text in the reply; images as base64). PDFs and other attachments stay in the dedicated app window.
 - Not supported yet: Muse, binary attachments, Duet's connected-computer mode, and recurring Duet tasks.
