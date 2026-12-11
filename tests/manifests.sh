@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks SKILL.md against the Agent Skills spec, and the version and names in every manifest against VERSION.
+# Checks SKILL.md against the Agent Skills spec, and the names and versions in the manifests against VERSION.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 python3 - "$repo" <<'PY'
@@ -25,16 +25,15 @@ need(1 <= len(desc) <= 1024, "description must be 1 to 1024 characters (is %d)" 
 
 # manifests
 m = json.loads((root / ".claude-plugin/marketplace.json").read_text())
-p = json.loads((root / ".claude-plugin/plugin.json").read_text())
+need(not (root / ".claude-plugin/plugin.json").exists(), "no plugin.json: with strict false the marketplace entry is the whole plugin, and Claude Code refuses both")
 g = json.loads((root / "gemini-extension.json").read_text())
 need(m.get("name") and m.get("owner", {}).get("name") and len(m.get("plugins", [])) == 1, "marketplace.json needs name, owner.name, and one plugin")
 e = m["plugins"][0]
-need(e["name"] == p["name"] == g["name"] == name, "plugin, extension, and skill names must match")
+need(e["name"] == g["name"] == name, "plugin, extension, and skill names must match")
 need(e["source"] == "./" and e.get("strict") is False and e.get("skills") == ["./skills/" + name], "marketplace entry: source ./, strict false, one skills path")
 need("version" not in e and "version" not in m.get("metadata", {}), "keep the version out of marketplace.json (VERSION is the one place)")
-need(p.get("version") == version, "plugin.json version %s != VERSION %s" % (p.get("version"), version))
 need(g.get("version") == version, "gemini-extension.json version %s != VERSION %s" % (g.get("version"), version))
 need((root / g.get("contextFileName", "GEMINI.md")).exists(), "gemini context file is missing")
 need(re.search(r"^## " + re.escape(version) + r"\b", (root / "CHANGELOG.md").read_text(), re.M), "CHANGELOG.md has no section for " + version)
-print("manifests: SKILL.md, plugin, extension, and CHANGELOG agree on %s %s" % (name, version))
+print("manifests: SKILL.md, marketplace, extension, and CHANGELOG agree on %s %s" % (name, version))
 PY

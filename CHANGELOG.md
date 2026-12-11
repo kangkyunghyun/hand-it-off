@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The version number lives only in `VERSION`; CI checks that `.claude-plugin/plugin.json`, `gemini-extension.json`, and this file agree with it.
+All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The version number lives only in `VERSION`; CI checks that `gemini-extension.json` and this file agree with it.
 
 When you change README.md, change README.ko.md in the same commit (see AGENTS.md).
 
