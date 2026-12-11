@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks every adapter in skills/hand-it-off/adapters against the interface in docs/adapters.md.
+# Checks every adapter in adapters/ against the interface in docs/adapters.md.
 # shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
 # Apps are never touched: osascript is replaced by a fake. It first reports the app as not running, then
 # a usable window, so status, send, and read are checked on both paths.
@@ -23,7 +23,7 @@ case $(basename "$1") in
 esac
 EOF2
 fi
-for dir in "$repo"/skills/hand-it-off/adapters/*/; do
+for dir in "$repo"/adapters/*/; do
   app=$(basename "$dir"); ad="$dir/adapter.sh"
   [[ $app =~ ^[a-z0-9-]+$ ]] || fail "$app: adapter folder names are lowercase letters, digits, and -"
   [ -x "$ad" ] || fail "$app: adapter.sh missing or not executable"

@@ -116,7 +116,7 @@ send_checked() { # send_checked <message file>: gate then send, again while busy
 core_error() { # messages for codes the core itself makes
   case $1 in
     error:status-incomplete|error:status-unexpected) die "the $APP adapter did not report whether the app is in use and its input box is empty, so nothing was sent." ;;
-    error:window-not-open) die "the dedicated $APP window is not open, so nothing was sent. Run: $NAME.sh open --app $APP" ;;
+    error:window-not-open) die "the dedicated $APP window is not open, so nothing was sent. Run: $NAME open --app $APP" ;;
     *) explain "$1" ;;
   esac
 }
@@ -183,7 +183,7 @@ record_sent() { # record_sent <id> <tag> [uncertain]: the id now counts as sent;
 post() { # post <id>: send inbox/<id>.md through the selected app
   local id=$1 tag tpl msg r
   valid_id "$id"
-  [ -f "$IN/$id.md" ] || die "inbox/$id.md does not exist. Create it with: $NAME.sh new"
+  [ -f "$IN/$id.md" ] || die "inbox/$id.md does not exist. Create it with: $NAME new"
   [ "$(state "$id")" = new ] || die "$id was already sent or finished (state $(state "$id")). Use wait or status."
   mkdir "$OUT/$id.sending" 2>/dev/null || die "another process is sending $id"
   reserved="$OUT/$id.sending"   # released on any exit unless the send is recorded below
@@ -191,7 +191,7 @@ post() { # post <id>: send inbox/<id>.md through the selected app
   if [ -e "$OUT/$id.sent" ] || [ -e "$OUT/$id.done" ] || [ -e "$OUT/$id.failed" ]; then
     die "$id was sent by another process just now. Use wait or status."
   fi
-  hint="inbox/$id.md is kept; after fixing this, run: $NAME.sh post $id --app $APP"
+  hint="inbox/$id.md is kept; after fixing this, run: $NAME post $id --app $APP"
   tpl="$scratch/template"; msg="$scratch/message"
   template "$tpl"
   open_window
@@ -219,7 +219,7 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   tag=$(sent_field "$id" tag); [ -n "$tag" ] || tag=$id
   r=$(adapter read "$tag")
   head=${r%%$'\n'*}; last_read=$head
-  hint="files are kept. To send again: $NAME.sh retry $id, then $NAME.sh post $id"
+  hint="files are kept. To send again: $NAME retry $id, then $NAME post $id"
   case $head in
     reply) ;;
     waiting|waiting:*|partial) return 1 ;;
@@ -270,7 +270,7 @@ wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done 
         echo "done: $OUT/$id.md ($(( $(date +%s) - start ))s)"; cat "$OUT/$id.md"; exit 0 ;;
       failed) echo "failed: $(cat "$OUT/$id.failed")"; exit 1 ;;
       none) die "unknown id: $id. See status." ;;
-      new) die "$id has not been sent. Run: $NAME.sh post $id" ;;
+      new) die "$id has not been sent. Run: $NAME post $id" ;;
       sending) ;;
       sent) if read_reply "$id"; then continue; fi ;;
     esac
@@ -295,25 +295,117 @@ new_id() { # new [id] < request: write inbox/<id>.md and print the id
   mv "$f" "$IN/$id.md"; echo "$id"
 }
 
+ROOT=$(cd "$here/.." && pwd -P)   # the checkout: bin/, adapters/, skills/
+version() { tr -d '[:space:]' < "$ROOT/VERSION"; }
+
+# install-skill: link the skill folder into each agent's skill folder and the command onto PATH.
+# Only symlinks are made or removed; anything else at a destination is reported and left alone.
+# agent | command or folder that shows it is installed | skill folder it reads
+skill_targets() {
+  cat <<EOF
+claude|claude:$HOME/.claude|$HOME/.claude/skills
+codex|codex:$HOME/.codex|$HOME/.agents/skills
+gemini|gemini:|$HOME/.gemini/skills
+agy|agy:$HOME/.gemini/antigravity-cli|$HOME/.gemini/config/skills
+grok|grok:$HOME/.grok|$HOME/.grok/skills
+copilot|copilot:$HOME/.copilot|$HOME/.copilot/skills
+EOF
+}
+install_skill() {
+  local dry=0 un=0 bin="$HOME/.local/bin" nobin=0 pick="" a t sig dir found=0 st=0 s d
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --dry-run) dry=1 ;;
+      --uninstall) un=1 ;;
+      --no-bin) nobin=1 ;;
+      --bin) [ $# -ge 2 ] || die "--bin needs a folder"; bin=$2; shift ;;
+      --bin=*) bin=${1#--bin=} ;;
+      --all) pick=" claude codex gemini agy grok copilot " ;;
+      --agents|--agents-only) pick="$pick codex " ;;
+      --antigravity|--antigravity-only) pick="$pick agy " ;;
+      --*) a=${1#--}; a=${a%-only}
+           skill_targets | cut -d'|' -f1 | grep -qx "$a" || die "unknown option $1. Agents: $(skill_targets | cut -d'|' -f1 | paste -sd' ' -)"
+           pick="$pick $a " ;;
+      *) die "unknown argument: $1" ;;
+    esac
+    shift
+  done
+  ln_one() { # ln_one <source> <destination>
+    s=$1; d=$2
+    if [ "$un" = 1 ]; then
+      if [ -L "$d" ] && [ "$(readlink "$d")" = "$s" ]; then [ "$dry" = 1 ] || rm "$d"; echo "removed  $d"; fi
+      return 0
+    fi
+    if [ -L "$d" ]; then
+      [ "$(readlink "$d")" = "$s" ] && { echo "ok       $d"; return 0; }
+      echo "skipped  $d: it links to $(readlink "$d"); remove it yourself if it should point here" >&2; st=1; return 0
+    elif [ -e "$d" ]; then
+      echo "skipped  $d: a real file or folder is there; move it away yourself and run again" >&2; st=1; return 0
+    fi
+    if [ "$dry" = 1 ]; then echo "would link $d -> $s"; return 0; fi
+    mkdir -p "$(dirname "$d")"; ln -s "$s" "$d"; echo "linked   $d -> $s"
+  }
+  while IFS='|' read -r a sig dir; do
+    if [ -n "$pick" ]; then
+      [[ $pick == *" $a "* ]] || continue
+    elif [ "$un" = 0 ]; then   # no choice given: agents found on this Mac
+      t=${sig%%:*}; d=${sig#*:}
+      command -v "$t" >/dev/null 2>&1 || { [ -n "$d" ] && [ -d "$d" ]; } || continue
+    fi
+    found=1
+    echo "# $a"
+    ln_one "$ROOT/skills/$NAME" "$dir/$NAME"
+  done < <(skill_targets)
+  [ "$found" = 1 ] || [ "$un" = 1 ] || echo "no agents found; choose with --claude, --codex, --gemini, --agy, --grok, --copilot, or --all" >&2
+  if [ "$nobin" = 0 ]; then
+    echo "# command"
+    ln_one "$ROOT/bin/$NAME" "$bin/$NAME"
+    if [ "$un" = 0 ]; then case ":$PATH:" in *":$bin:"*) ;; *) echo "note: $bin is not on PATH; add it to your shell profile" ;; esac; fi
+  fi
+  [ "$un" = 1 ] || echo "next: $NAME init && $NAME open --app duet && $NAME check --app duet"
+  return $st
+}
+
+update() { # update [--check]: fast-forward this checkout from its remote
+  local branch behind
+  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || die "$ROOT is not a git checkout; reinstall instead"
+  branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)
+  git -C "$ROOT" fetch --quiet || die "git fetch failed"
+  behind=$(git -C "$ROOT" rev-list --count "HEAD..@{upstream}" 2>/dev/null) || die "branch $branch has no upstream"
+  if [ "${1:-}" = --check ]; then
+    if [ "$behind" = 0 ]; then echo "$NAME $(version) is up to date ($branch)"; else echo "$behind new commit(s) on $branch; run: $NAME update"; exit 1; fi
+    return 0
+  fi
+  [ "$behind" = 0 ] && { echo "$NAME $(version) is up to date"; return 0; }
+  git -C "$ROOT" pull --ff-only --quiet || die "could not fast-forward; resolve it in $ROOT"
+  echo "updated to $NAME $(version). Installed links point into this checkout, so nothing else to do."
+}
+
 usage() {
   cat <<EOF
 $NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; not affiliated with any app vendor.
 
   $NAME check                          check the app, its dedicated window, and the settings
-  $NAME.sh init                           create the work folder
-  $NAME.sh open                           open the app's dedicated window if it is missing
-  $NAME.sh ask [id|-] [limit] [interval]  new + post + wait; the request comes on standard input
-  $NAME.sh new [id]                       save a request (standard input) and print its id
-  $NAME.sh post <id>                      send a saved request
-  $NAME.sh wait <id> [limit] [interval]   wait for the reply (defaults 1800s, every 15s)
-  $NAME.sh status                         list requests and their state
-  $NAME.sh retry <id> [--force]           move the last attempt aside so the id can be posted again
-                                          (--force only after the user confirmed an uncertain send did not go out)
-  $NAME.sh prompt <id>                    print the message that post would type
+  $NAME init                           create the work folder
+  $NAME open                           open the app's dedicated window if it is missing
+  $NAME ask [id|-] [limit] [interval]  new + post + wait; the request comes on standard input
+  $NAME new [id]                       save a request (standard input) and print its id
+  $NAME post <id>                      send a saved request
+  $NAME wait <id> [limit] [interval]   wait for the reply (defaults 1800s, every 15s)
+  $NAME status                         list requests and their state
+  $NAME retry <id> [--force]           move the last attempt aside so the id can be posted again
+                                       (--force only after the user confirmed an uncertain send did not go out)
+  $NAME prompt <id>                    print the message that post would type
+
+  $NAME install-skill [--claude|--codex|--gemini|--agy|--grok|--copilot|--all] [--bin <dir>|--no-bin] [--dry-run] [--uninstall]
+                                       link the skill into agent skill folders (default: agents found here)
+                                       and this command into ~/.local/bin; never overwrites anything
+  $NAME update [--check]               fast-forward this checkout
+  $NAME version
 
 Every command takes --app <app> (default: ${VAR}_APP, else duet). wait uses the app the id was sent to.
-Exit codes: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout, 4 done marker without result,
-5 the send may have gone out (uncertain): never send again without the user checking the app first.
+Exit codes for ask, post, and wait: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout,
+4 done marker without result, 5 the send may have gone out (uncertain): never send again without the user checking the app first.
 Work folder: $WORKDIR
 Apps:
 EOF
@@ -331,23 +423,23 @@ while [ $# -gt 0 ]; do
 done
 set -- ${args[@]+"${args[@]}"}
 cmd=${1:-help}; shift || true
-case $cmd in help|-h|--help) ;; *) use_app "$APP" ;; esac
+case $cmd in help|-h|--help|version|--version|install-skill|update) ;; *) use_app "$APP" ;; esac
 
 case $cmd in
   check)
     ok=0
-    if [ -d "$WORKDIR" ]; then echo "work folder: $WORKDIR"; else echo "work folder: $WORKDIR (missing; run $NAME.sh init)"; ok=1; fi
+    if [ -d "$WORKDIR" ]; then echo "work folder: $WORKDIR"; else echo "work folder: $WORKDIR (missing; run $NAME init)"; ok=1; fi
     echo "app: $APP ($(adapter about | head -n 1))"
     "$ADAPTER" check || ok=1
     exit $ok ;;
-  init) mkdir -p "$IN" "$OUT"; echo "created $IN and $OUT. Next: $NAME.sh open, then $NAME.sh check" ;;
+  init) mkdir -p "$IN" "$OUT"; echo "created $IN and $OUT. Next: $NAME open, then $NAME check" ;;
   open) open_window; echo "$APP: dedicated window ready" ;;
   new) new_id "${1:-}" ;;
   post) post "${1:?usage: post <id>}" ;;
   ask)
     req=${1:--}; [ "$req" = - ] && req=""
     id=$(new_id "$req")
-    note "id $id (if this times out, continue with: $NAME.sh wait $id)"
+    note "id $id (if this times out, continue with: $NAME wait $id)"
     post "$id"
     wait_id "$id" "${2:-1800}" "${3:-15}" ;;
   wait) wait_id "${1:?usage: wait <id> [limit] [interval]}" "${2:-1800}" "${3:-15}" ;;
@@ -362,7 +454,7 @@ case $cmd in
     id=${1:?usage: retry <id> [--force]}; valid_id "$id"; n=$(attempts "$id")
     if [ "$(sent_field "$id" uncertain)" = 1 ] && [ "${2:-}" != --force ]; then
       echo "$NAME: $id was recorded as uncertain: the last send may have gone out. Ask the user to check the dedicated $APP window first." >&2
-      echo "$NAME: Only if the user confirms it was not sent, run: $NAME.sh retry $id --force" >&2
+      echo "$NAME: Only if the user confirms it was not sent, run: $NAME retry $id --force" >&2
       exit 5
     fi
     [ -e "$OUT/$id.sending" ] && die "$id is being sent right now"
@@ -377,6 +469,9 @@ case $cmd in
   prompt)
     id=${1:?usage: prompt <id>}; valid_id "$id"; [ -f "$IN/$id.md" ] || die "inbox/$id.md does not exist"
     n=$(next_attempt "$id"); template "$scratch/template"; render "$id-$n" "$IN/$id.md" "$scratch/template" ;;
+  install-skill) install_skill "$@" ;;
+  update) update "${1:-}" ;;
+  version|--version) echo "$NAME $(version)" ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 2 ;;
 esac

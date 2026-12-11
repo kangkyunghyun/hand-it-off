@@ -2,7 +2,27 @@
 
 Rules for coding agents (and people) changing hand-it-off.
 
-- Keep the core (`skills/hand-it-off/scripts/hand-it-off.sh`) app-neutral. Anything that names an app, a window, or a UI label goes in an adapter (`skills/hand-it-off/adapters/<app>/`), behind the interface in `docs/adapters.md`.
-- A new adapter is not merged without the checklist in `docs/adapters.md` filled in and a live-run record in the pull request.
-- Bash 3.2 (the macOS default) must run every script.
-- Tests never touch a real app: use a fake adapter (`tests/run.sh`) or a fake `osascript` (`tests/duet.sh`).
+## Layout
+
+- `bin/hand-it-off`: the command. App-neutral core: ids and tags, state files, waiting, polling, settings, install-skill, update.
+- `adapters/<app>/adapter.sh`: everything app-specific, behind the interface in `docs/adapters.md`. `adapters/duet/` is the only real adapter; `adapters/muse/` is a placeholder.
+- `skills/hand-it-off/SKILL.md`: the skill, in the open Agent Skills format. No agent-specific fields.
+- `.claude-plugin/`, `gemini-extension.json`, `GEMINI.md`: install manifests. `install.sh`, `uninstall.sh`, `update.sh`: thin wrappers around `bin/hand-it-off`.
+
+## Rules
+
+- Keep the core app-neutral. Anything that names an app, a window, or a UI label goes in an adapter.
+- A new adapter is not merged without the checklist in `docs/adapters.md` filled in and a live-run record in the pull request. The core loads only adapters bundled in `adapters/`.
+- Bash 3.2 (the macOS default) must run every script. No associative arrays, no `mapfile`, no `${var,,}`.
+- The version lives only in `VERSION`. When you bump it, update `.claude-plugin/plugin.json`, `gemini-extension.json`, and add a `CHANGELOG.md` section; `tests/manifests.sh` fails otherwise.
+- README.md and README.ko.md say the same things. Change both in the same commit.
+- Never write code that closes the user's windows, selects rows in the user's main window, clicks approval cards, or presses buttons outside the dedicated window's composer.
+- Tests never touch a real app: use a fake adapter (`tests/run.sh`) or a fake `osascript` (`tests/duet.sh`). A live test against a real app is manual and goes in the PR description.
+
+## Before you push
+
+```bash
+shellcheck bin/hand-it-off install.sh uninstall.sh update.sh adapters/*/adapter.sh tests/*.sh
+for t in tests/*.sh; do bash "$t"; done
+for f in adapters/*/*.applescript; do osacompile -o /tmp/x.scpt "$f"; done   # macOS only
+```

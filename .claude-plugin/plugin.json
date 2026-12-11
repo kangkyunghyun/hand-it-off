@@ -1,8 +1,9 @@
 {
   "name": "hand-it-off",
   "version": "0.1.0",
-  "description": "Hand a task to an agent app on this Mac (Claude Duet now, more later) and bring back its reply. Unofficial; not affiliated with Anthropic or Meta. macOS only.",
-  "author": { "name": "kangkyunghyun", "url": "https://github.com/kangkyunghyun" },
-  "repository": "https://github.com/kangkyunghyun/hand-it-off",
-  "keywords": ["delegation", "macos", "skills", "claude-duet"]
+  "description": "Hand a task to an agent app on this Mac (Claude Duet now) and bring back its reply. Unofficial; not affiliated with Anthropic or Meta. macOS only.",
+  "author": {
+    "name": "kangkyunghyun"
+  },
+  "repository": "https://github.com/kangkyunghyun/hand-it-off"
 }

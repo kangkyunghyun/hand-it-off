@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Tests for the app-neutral core, skills/hand-it-off/scripts/hand-it-off.sh.
-# The core loads only adapters bundled next to it, so the tests copy the skill into a temporary folder
+# Tests for the app-neutral core, bin/hand-it-off.
+# The core loads only adapters bundled next to it, so the tests copy bin/ and adapters/ into a temporary folder
 # and put fake adapters into that copy's adapters/. No app is ever touched.
 # shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-cp -R "$repo/skills/hand-it-off" "$tmp/skill"
-h="$tmp/skill/scripts/hand-it-off.sh"
+mkdir "$tmp/skill"; cp -R "$repo/bin" "$repo/adapters" "$repo/VERSION" "$tmp/skill/"
+h="$tmp/skill/bin/hand-it-off"
 A="$tmp/skill/adapters"
 export HAND_IT_OFF_WORKDIR="$tmp/work" HAND_IT_OFF_CONFIG="$tmp/none" HAND_IT_OFF_BUSY_POLL=0 HAND_IT_OFF_APP=fake
 W=$HAND_IT_OFF_WORKDIR

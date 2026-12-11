@@ -1,6 +1,6 @@
 <!-- hand-it-off: paste this block into AGENTS.md, GEMINI.md, CLAUDE.md, or your agent's instruction file.
      Use it for agents that do not load SKILL.md skills. Requires the hand-it-off command on PATH
-     (./install.sh --bin) or the full path to skills/hand-it-off/scripts/hand-it-off.sh. -->
+     (./install.sh does that) or the full path to bin/hand-it-off in a clone. -->
 
 ## Handing tasks to an agent app (hand-it-off)
 

@@ -3,8 +3,8 @@
 # shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
-a="$repo/skills/hand-it-off/adapters/duet/adapter.sh"
-h="$repo/skills/hand-it-off/scripts/hand-it-off.sh"
+a="$repo/adapters/duet/adapter.sh"
+h="$repo/bin/hand-it-off"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 export HAND_IT_OFF_DUET_CHANNEL=test-channel HAND_IT_OFF_OSASCRIPT="$tmp/osa"
 pass=0

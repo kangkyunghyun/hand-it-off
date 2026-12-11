@@ -1,7 +1,7 @@
 # Adapters
 
-`scripts/hand-it-off.sh` is app-neutral. Everything that depends on one agent app lives in an adapter:
-`skills/hand-it-off/adapters/<app>/adapter.sh`, an executable that the core calls once per step.
+`bin/hand-it-off` is app-neutral. Everything that depends on one agent app lives in an adapter:
+`adapters/<app>/adapter.sh`, an executable that the core calls once per step.
 `<app>` is lowercase letters, digits, and `-`; the user picks it with `--app <app>` or `HAND_IT_OFF_APP`.
 
 The core loads only adapters bundled in this repository: a real folder `adapters/<app>/` with a real,
@@ -38,7 +38,7 @@ result code from the table below. Anything an adapter cannot do yet answers `err
 | `open` | make the dedicated conversation window ready, opening it only if it is missing, and reusing it otherwise. Never close it | `ready`, `opened`, `busy:<reason>`, `error:<code>` |
 | `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent`, `uncertain`, `busy:<reason>`, `error:<code>` |
 | `read <tag>` | read the one reply carrying this tag. Never click, type, or scroll | `waiting`, `waiting:<reason>`, `partial`, `reply` followed by the raw reply, `error:<code>` |
-| `check` | lines for `hand-it-off.sh check` | free text; exit 0 when ready, 1 otherwise |
+| `check` | lines for `hand-it-off check` | free text; exit 0 when ready, 1 otherwise |
 | `explain <code>` | one line telling the user what to do about `error:<code>` or `busy:<reason>` | free text |
 
 Result codes:

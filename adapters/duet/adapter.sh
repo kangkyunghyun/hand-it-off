@@ -86,7 +86,7 @@ case $cmd in
     r=$(osa open.applescript "$APP_ID" "$CHANNEL" status); c=$(code "${r%%$'\n'*}")
     case $c in
       ready) echo "duet: running; channel window \"$CHANNEL\" is open as its own window" ;;
-      not-open) echo "duet: running; channel window \"$CHANNEL\" is not open (run: hand-it-off.sh open --app duet)"; ok=1 ;;
+      not-open) echo "duet: running; channel window \"$CHANNEL\" is not open (run: hand-it-off open --app duet)"; ok=1 ;;
       *) echo "duet: $("$0" explain "${c#error:}")"; ok=1 ;;
     esac
     exit $ok ;;
@@ -99,7 +99,7 @@ case $cmd in
       app-not-running) echo "Duet is not running. Open Duet and sign in, then run again (bundle id $APP_ID; change it with HAND_IT_OFF_DUET_APP_ID)." ;;
       no-window) echo "Duet has no window. Click Duet in the Dock to open one, then run again." ;;
       channel-not-found) echo "no channel named \"$CHANNEL\" in the Duet sidebar. Create it once in Duet, or set HAND_IT_OFF_DUET_CHANNEL to an existing channel used only for this skill. Nothing was sent to the main conversation." ;;
-      channel-window-not-found) echo "the window \"$CHANNEL\" is not open, so nothing was sent or read (the main conversation is never used). Run: hand-it-off.sh open --app duet" ;;
+      channel-window-not-found) echo "the window \"$CHANNEL\" is not open, so nothing was sent or read (the main conversation is never used). Run: hand-it-off open --app duet" ;;
       ambiguous-window) echo "more than one Duet window (other than the main window) is titled \"$CHANNEL\", so nothing was sent or read. Close the extra one and run again." ;;
       channel-tabbed) echo "the window \"$CHANNEL\" is attached as a tab of another Duet window, so nothing was sent or read. To fix it, $tab_fix." ;;
       open-action-not-found|window-not-opened) echo "could not open \"$CHANNEL\" in its own window. In the Duet sidebar, right-click the channel and choose Open in New Window, then run again." ;;

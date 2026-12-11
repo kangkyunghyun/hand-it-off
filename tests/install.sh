@@ -1,48 +1,60 @@
 #!/usr/bin/env bash
-# Install into a temporary HOME and check targets, the PATH command, dry run, refusals, and uninstall.
+# install-skill, install.sh, uninstall.sh, update.sh in a temporary HOME with a controlled PATH.
 # shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 HOME=$(mktemp -d); export HOME; trap 'rm -rf "$HOME"' EXIT
-i="$repo/install.sh"
+mkdir -p "$HOME/fakebin"
+export PATH="$HOME/fakebin:/usr/bin:/bin"   # no agents installed unless a test adds one
 fail() { echo "FAIL: $*" >&2; exit 1; }
 n=0; ok() { n=$((n + 1)); }
+agent() { printf '#!/bin/sh\n' > "$HOME/fakebin/$1"; chmod +x "$HOME/fakebin/$1"; }
+skill="$repo/skills/hand-it-off"
 
 # dry run writes nothing
-out=$("$i" --dry-run --bin); [ ! -e "$HOME/.claude" ] && [ ! -e "$HOME/.local" ] && grep -q 'would run' <<<"$out" || fail "dry run wrote files"; ok
+out=$("$repo/install.sh" --all --dry-run); [ ! -e "$HOME/.claude" ] && [ ! -e "$HOME/.local" ] && grep -q 'would link' <<<"$out" || fail "dry run wrote files"; ok
+# no agents found: only the command is linked, and the user is told how to choose
+out=$("$repo/install.sh" 2>&1); [ -L "$HOME/.local/bin/hand-it-off" ] && [ ! -e "$HOME/.claude" ] && grep -q 'no agents found' <<<"$out" || fail "no agents: $out"; ok
+grep -q 'not on PATH' <<<"$out" || fail "PATH note"; ok
+# the command works through its link
+grep -q '^  duet: ' <<<"$("$HOME/.local/bin/hand-it-off" help)" || fail "command through link"; ok
+[ "$("$HOME/.local/bin/hand-it-off" version)" = "hand-it-off $(cat "$repo/VERSION")" ] || fail "version"; ok
 
-# default: claude and agents always; antigravity only when ~/.gemini exists; grok only with --only
-"$i" >/dev/null
-for d in .claude/skills .agents/skills; do
-  head -n 2 "$HOME/$d/hand-it-off/SKILL.md" | grep -q '^name: hand-it-off$' || fail "SKILL.md not readable in $d"
-  help=$("$HOME/$d/hand-it-off/scripts/hand-it-off.sh" help)
-  grep -q '^  duet: ' <<<"$help" && grep -q '^  muse: ' <<<"$help" || fail "adapters not found through the link in $d"
-done; ok
-[ ! -e "$HOME/.gemini/config/skills/hand-it-off" ] && [ ! -e "$HOME/.grok/skills/hand-it-off" ] || fail "linked for agents that are not set up"; ok
-mkdir -p "$HOME/.gemini"; "$i" >/dev/null
-[ -L "$HOME/.gemini/config/skills/hand-it-off" ] || fail "antigravity target missing with ~/.gemini present"; ok
-"$i" --only grok >/dev/null; [ -L "$HOME/.grok/skills/hand-it-off" ] || fail "--only grok"; ok
-grep -q '^ok ' <<<"$("$i")" || fail "second run should report ok"; ok
-set +e; "$i" --only nope >/dev/null 2>&1; c=$?; set -e; [ "$c" = 2 ] || fail "unknown target accepted"; ok
-grep -q '^antigravity ' <<<"$("$i" --list)" || fail "--list"; ok
-
-# the PATH command works through its symlink
-"$i" --bin "$HOME/bin" >/dev/null
-[ -L "$HOME/bin/hand-it-off" ] && grep -q '^  duet: ' <<<"$("$HOME/bin/hand-it-off" help)" || fail "PATH command"; ok
-grep -q 'not on PATH' <<<"$("$i" --bin "$HOME/bin")" || fail "PATH note"; ok
+# detection: by command on PATH or by the agent's folder
+agent claude; agent codex; mkdir -p "$HOME/.grok"
+"$repo/install.sh" >/dev/null
+[ "$(readlink "$HOME/.claude/skills/hand-it-off")" = "$skill" ] && [ "$(readlink "$HOME/.agents/skills/hand-it-off")" = "$skill" ] && [ -L "$HOME/.grok/skills/hand-it-off" ] || fail "detected agents not linked"; ok
+[ ! -e "$HOME/.gemini" ] && [ ! -e "$HOME/.copilot" ] || fail "linked agents that are not here"; ok
+head -n 2 "$HOME/.agents/skills/hand-it-off/SKILL.md" | grep -q '^name: hand-it-off$' || fail "SKILL.md through link"; ok
+# the skill finds the command two folders above SKILL.md, even through the link
+"$HOME/.claude/skills/hand-it-off/../../bin/hand-it-off" version >/dev/null || fail "bin/ relative to the linked skill"; ok
+# --<agent>-only picks just that one
+"$repo/install.sh" --agy-only --no-bin >/dev/null; [ -L "$HOME/.gemini/config/skills/hand-it-off" ] && [ ! -e "$HOME/.gemini/skills" ] || fail "--agy-only"; ok
+"$repo/install.sh" --gemini --copilot --no-bin >/dev/null; [ -L "$HOME/.gemini/skills/hand-it-off" ] && [ -L "$HOME/.copilot/skills/hand-it-off" ] || fail "--gemini --copilot"; ok
+grep -q '^ok ' <<<"$("$repo/install.sh" --claude-only)" || fail "second run should report ok"; ok
+set +e; "$repo/install.sh" --nope >/dev/null 2>&1; c=$?; set -e; [ "$c" = 2 ] || fail "unknown option accepted"; ok
 
 # never overwrite: a real folder, and a link that points elsewhere
 rm "$HOME/.agents/skills/hand-it-off"; mkdir "$HOME/.agents/skills/hand-it-off"
-ln -sfn /tmp "$HOME/.claude/skills/other"; rm "$HOME/.claude/skills/hand-it-off"; ln -s /tmp "$HOME/.claude/skills/hand-it-off"
-set +e; out=$("$i" 2>&1); c=$?; set -e
-[ "$c" = 1 ] && [ -d "$HOME/.agents/skills/hand-it-off" ] && [ ! -L "$HOME/.agents/skills/hand-it-off" ] || fail "overwrote a real folder"; ok
+rm "$HOME/.claude/skills/hand-it-off"; ln -s /tmp "$HOME/.claude/skills/hand-it-off"
+set +e; out=$("$repo/install.sh" 2>&1); c=$?; set -e
+[ "$c" = 1 ] && [ -d "$HOME/.agents/skills/hand-it-off" ] && [ ! -L "$HOME/.agents/skills/hand-it-off" ] && grep -q 'real file or folder' <<<"$out" || fail "overwrote a real folder"; ok
 [ "$(readlink "$HOME/.claude/skills/hand-it-off")" = /tmp ] && grep -q 'links to /tmp' <<<"$out" || fail "overwrote a foreign link"; ok
 
-# uninstall removes only links to this checkout, including the command in ~/.local/bin
-"$i" --bin >/dev/null 2>&1 || true
-"$i" --uninstall >/dev/null
-[ ! -e "$HOME/.gemini/config/skills/hand-it-off" ] && [ ! -e "$HOME/.grok/skills/hand-it-off" ] && [ ! -e "$HOME/.local/bin/hand-it-off" ] || fail "uninstall left links"; ok
+# uninstall removes only links into this checkout, for every agent, plus the command
+"$repo/uninstall.sh" --dry-run >/dev/null; [ -L "$HOME/.grok/skills/hand-it-off" ] || fail "uninstall dry run removed links"; ok
+"$repo/uninstall.sh" >/dev/null
+for d in .grok/skills .gemini/config/skills .gemini/skills .copilot/skills .local/bin; do [ ! -e "$HOME/$d/hand-it-off" ] || fail "uninstall left $d"; done; ok
 [ -d "$HOME/.agents/skills/hand-it-off" ] && [ "$(readlink "$HOME/.claude/skills/hand-it-off")" = /tmp ] || fail "uninstall removed something that was not ours"; ok
-"$i" --uninstall --bin "$HOME/bin" >/dev/null; [ ! -e "$HOME/bin/hand-it-off" ] || fail "uninstall --bin dir"; ok
+"$repo/install.sh" --no-bin --bin "$HOME/x" >/dev/null 2>&1 || true; [ ! -e "$HOME/x" ] || fail "--no-bin"; ok
+
+# update --check on a clone that is behind its upstream, then update
+git -c init.defaultBranch=main init -q "$HOME/origin"; git -C "$HOME/origin" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
+git clone -q "$HOME/origin" "$HOME/clone"; cp -R "$repo/bin" "$repo/VERSION" "$HOME/clone/"
+git -C "$HOME/origin" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m two
+set +e; out=$("$HOME/clone/bin/hand-it-off" update --check 2>&1); c=$?; set -e
+[ "$c" = 1 ] && grep -q '1 new commit' <<<"$out" || fail "update --check: $c $out"; ok
+"$HOME/clone/bin/hand-it-off" update >/dev/null && [ "$(git -C "$HOME/clone" rev-list --count HEAD)" = 2 ] || fail "update"; ok
+grep -q 'up to date' <<<"$("$HOME/clone/bin/hand-it-off" update --check)" || fail "up to date"; ok
 
 echo "install: all $n checks passed"
