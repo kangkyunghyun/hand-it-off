@@ -46,7 +46,7 @@ BUSY_POLL=$(setting BUSY_POLL 5)
 APP=$(setting APP duet)
 here=$(cd "$(dirname "$0")" && pwd -P)
 # Only adapters bundled in this checkout are loaded: never from PATH, a setting, or a user folder.
-ADAPTERS=$(cd "$here/../adapters" && pwd -P)
+ADAPTERS=$(cd "$here/../adapters" 2>/dev/null && pwd -P || echo "$here/../adapters")   # missing: no app loads
 IN="$WORKDIR/inbox"; OUT="$WORKDIR/outbox"
 ADAPTER=""
 
