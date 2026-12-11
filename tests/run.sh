@@ -76,6 +76,14 @@ run ask rf1 5 1 <<<"x"
 fake "read) printf 'reply\n[result:%s]\nplain\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
 run ask rf2 5 1 <<<"x"; [ "$code" = 0 ] && [ "$(cat "$W/outbox/rf2.read")" = "$(printf 'chars=5\nlines=1')" ] || fail "read record without fields: $(cat "$W/outbox/rf2.read")"; ok
 
+# a failed read with fields: exit 7, and the error and the fields go to outbox/<id>.read (Duet: the window went back
+# to the bottom after a long scroll that did not reach the start); a waiting answer with fields keeps polling
+fake "read) printf 'error:start-too-far\tscroll-steps=40\tscroll-restore=ok\n' ;;"
+run ask rf3 5 1 <<<"x"
+[ "$code" = 7 ] && [ "$(cat "$W/outbox/rf3.read")" = "$(printf 'error=start-too-far\nscroll-steps=40\nscroll-restore=ok')" ] && grep -q 'next step for error:start-too-far (read)' <<<"$out" || fail "failed read record: $code $out $(cat "$W/outbox/rf3.read" 2>&1)"; ok
+fake "read) printf 'waiting:frontmost\tscroll-steps=2\tscroll-restore=stopped\n' ;;"
+run ask rf4 2 1 <<<"x"; [ "$code" = 3 ] && grep -q 'last read waiting:frontmost\.' <<<"$out" && [ ! -e "$W/outbox/rf4.read" ] || fail "waiting with fields: $code $out"; ok
+
 # the app reports failure: .failed and exit 1
 fake "read) printf 'reply\n[failed:%s]\nCannot do this\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
 run ask a3 5 1 <<<"x"; [ "$code" = 1 ] && grep -q 'Cannot do this' "$W/outbox/a3.failed" || fail "failed reply: $code"; ok
@@ -86,11 +94,11 @@ fake "read) printf 'reply\n[failed:%s]\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
 run ask e2 5 1 <<<"x"; [ "$code" = 1 ] && grep -q 'no reason given' "$W/outbox/e2.failed" || fail "empty failure: $code"; ok
 
 # the core checks the markers itself
-check_markers() { # check_markers <id> <printf body after "reply\n"> <expect: ok|bad>
-  fake "read) printf 'reply\n$2' \"\$2\" \"\$2\" \"\$2\" ;;"
+check_markers() { # check_markers <id> <body after "reply\n", with \n escapes and %s for the tag> <expect: ok|bad> [verdict]
+  fake "read) printf 'reply\n'; printf '%b' '$2' | sed \"s/%s/\$2/g\" ;;"
   run ask "$1" 3 1 <<<"x"
   if [ "$3" = ok ]; then [ "$code" = 0 ] || fail "$1 should pass: $out"
-  else [ "$code" = 7 ] && [ ! -e "$W/outbox/$1.md" ] && grep -q "marker check" <<<"$out" || fail "$1 should fail the marker check: $code $out"; fi
+  else [ "$code" = 7 ] && [ ! -e "$W/outbox/$1.md" ] && grep -q "marker check (${4:-}" <<<"$out" || fail "$1 should fail the marker check${4:+ ($4)}: $code $out"; fi
 }
 check_markers m1 '[result:%s]\nbody\nsee [end:%s] inline\n[end:%s]\n' ok          # an inline end marker is just text
 check_markers m2 '[result:%s]\nbody\n[end:%s]\nmore after the end\n' bad    # the end marker must be the last line
@@ -98,6 +106,12 @@ check_markers m3 '[result:%s]\npart one\n[end:%s]\npart two\n[end:%s]\n' bad  # 
 check_markers m4 '[result:other-1]\nbody\n[end:%s]\n' bad                   # another tag's start
 check_markers m5 '[result:%s]\nbody without an end\n' bad                    # no end marker
 check_markers m6 'preface\n[result:%s]\nbody\n[end:%s]\n' bad               # start marker is not the first line
+check_markers m7 '[result:%s]\nbody\n[end:other-1]\nmore\n[end:%s]\n' bad foreign-marker        # another tag's end marker line
+check_markers m8 '[result:%s]\nbody\n  [result:m8-0]\n[end:%s]\n' bad foreign-marker            # an earlier attempt's start line
+check_markers m9 '[result:%s]\n[file:old-f0-1.md]\nolder\n[end-file:old-f0-1.md]\n[end:%s]\n' bad foreign-marker   # another tag's file section
+check_markers m10 '[result:%s]\n[file:x-other-1.png;base64]\n[end:%s]\n' bad foreign-marker      # another tag's image section
+check_markers m11 '[result:%s]\n[file:dot-m11-1.png;base64]\niVBO\n[end-file:dot-m11-1.png;base64]\n[end:%s]\n' ok  # this attempt's
+check_markers m12 '[result:%s]\nsee [file:x-other-1.md] and [end:other-1] inline\n[end:%s]\n' ok   # inside a sentence: text
 ok
 
 # no end marker yet: timeout (3) with the last read state; waiting:<reason> also keeps polling
@@ -336,10 +350,6 @@ open-meteo,10000
 
 [end-file:data-TAG.csv]
 
-[file:old-f0-1.md]
-older attempt
-[end-file:old-f0-1.md]
-
 [file:../escape-TAG.md]
 x
 [end-file:../escape-TAG.md]
@@ -355,9 +365,8 @@ printf 'api,limit\nopen-meteo,10000\n' | cmp -s - "$W/outbox/f1/data-f1-1.csv" |
 [ "$(ls "$W/outbox/f1")" = "$(printf 'data-f1-1.csv\nweather-f1-1.md')" ] && [ ! -e "$W/outbox/escape-f1-1.md" ] || fail "only this tag's files: $(ls -R "$W/outbox")"; ok
 r="$W/outbox/f1.md"
 grep -q '^Here are the files.$' "$r" && ! grep -qF '[file:weather' "$r" && ! grep -q 'open-meteo,10000' "$r" && ! grep -qF '[attachment:' "$r" || fail "sections left the result: $(cat "$r")"; ok
-grep -qF '[file:old-f0-1.md]' "$r" && grep -q '^older attempt$' "$r" || fail "another tag's section stays as text: $(cat "$r")"; ok
 grep -q "^- saved: $W/outbox/f1/weather-f1-1.md (" "$r" && grep -q "^- saved: $W/outbox/f1/data-f1-1.csv (27 bytes)$" "$r" &&
-  grep -q '^- not saved: old-f0-1.md is not' "$r" && grep -q '^- not saved: ../escape-f1-1.md is not' "$r" &&
+  grep -q '^- not saved: ../escape-f1-1.md is not' "$r" &&
   grep -q '^- not received: chart-f1-1.png was attached' "$r" || fail "files list: $(cat "$r")"; ok
 # an existing file is kept, a second file with the same name is not saved, an unclosed section stays as text
 mkdir -p "$W/outbox/f2"; echo keep > "$W/outbox/f2/a-f2-1.md"
@@ -413,9 +422,6 @@ $(printf '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>\n' | 
 [file:notsvg-TAG.svg;base64]
 $png
 [end-file:notsvg-TAG.svg;base64]
-[file:other-g0-1.png;base64]
-$png
-[end-file:other-g0-1.png;base64]
 [end:TAG]
 EOF
 HAND_IT_OFF_MAX_IMAGE_BYTES=100 run ask img1 5 1 <<<"x"
@@ -429,7 +435,7 @@ printf '%s' "$png" | base64 --decode | cmp -s - "$W/outbox/img1/dot-img1-1.png" 
 [ ! -e "$W/outbox/img1/big-img1-1.png" ] && grep -q '^- not saved: big-img1-1.png is too large (more than 100 bytes)' "$r" || fail "size limit: $(cat "$r")"; ok
 grep -q '^<svg xmlns' "$W/outbox/img1/enc-img1-1.svg" && grep -q '^- saved: .*/enc-img1-1.svg ([0-9]* bytes)$' "$r" || fail "base64 svg: $(cat "$r")"; ok
 [ ! -e "$W/outbox/img1/notsvg-img1-1.svg" ] && grep -q '^- not saved: notsvg-img1-1.svg does not start with an <svg' "$r" || fail "svg check: $(cat "$r")"; ok
-[ ! -e "$W/outbox/img1/other-g0-1.png" ] && grep -qF '[file:other-g0-1.png;base64]' "$r" && ! grep -qF 'dot-img1-1.png;base64' "$r" || fail "other tag image: $(cat "$r")"; ok
+! grep -qF 'dot-img1-1.png;base64' "$r" || fail "image section left in the result: $(cat "$r")"; ok
 # an SVG warning sees through entities, case, and line breaks; fragments and embedded raster data: URLs are fine
 svgcase() { # svgcase <name> <svg text> <expected warning part, or "none">
   printf '[result:TAG]\n[file:%s-TAG.svg]\n%s\n[end-file:%s-TAG.svg]\n[end:TAG]\n' "$1" "$2" "$1" > "$tmp/reply.txt"

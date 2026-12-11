@@ -10,8 +10,10 @@
 -- A Duet message starts with an element whose description (or value) begins with "Claude, " followed by the
 -- time and position; the following paragraphs of the same message have no description. Duet splits one reply into
 -- several messages (each code block is a message of its own, starting with an element that holds only the header),
--- so Claude messages after the start are joined in order until the end marker. If a user bubble, another tag's
--- marker, or an unknown container appears before the end marker, nothing is returned.
+-- so Claude messages after the start are joined in order until the end marker, but only the next message of the
+-- channel each time (the header's "N개 중 M번째": same N, M one higher). If a user bubble, a message out of that
+-- order or with a header that cannot be read, a marker of another tag or attempt on any line, or an unknown
+-- container appears before the end marker, nothing is returned.
 -- A code block is a scroll area around a text area; it comes back inside a code fence, with the language label Duet
 -- shows between its copy button and the code.
 -- The end marker counts only as the last line of an element (or as the last row of a table, where Markdown puts a
@@ -301,6 +303,62 @@ on header(rec)
 	return my firstLine(val of rec)
 end header
 
+-- place: where a message stands in the channel, from its header's last part: {total, index} from "58개 중 51번째"
+-- (seen live) or "51 of 58" (English UI, not seen live). missing value if it cannot be read.
+on place(h)
+	set AppleScript's text item delimiters to ", "
+	set ps to text items of h
+	set AppleScript's text item delimiters to ""
+	if (count of ps) < 3 then return missing value
+	set t to my trimmed(item -1 of ps)
+	try
+		if t ends with "번째" and t contains "개 중 " then
+			set AppleScript's text item delimiters to "개 중 "
+			set ab to text items of (text 1 thru -3 of t)
+			set AppleScript's text item delimiters to ""
+			if (count of ab) is not 2 then return missing value
+			return {my whole(item 1 of ab), my whole(item 2 of ab)}
+		end if
+		if t contains " of " then
+			set AppleScript's text item delimiters to " of "
+			set ab to text items of t
+			set AppleScript's text item delimiters to ""
+			if (count of ab) is not 2 then return missing value
+			return {my whole(item 2 of ab), my whole(item 1 of ab)}
+		end if
+	on error
+		set AppleScript's text item delimiters to ""
+	end try
+	return missing value
+end place
+
+-- whole: a positive whole number written in digits only; an error otherwise
+on whole(t)
+	if t is "" then error "not a number"
+	repeat with c in characters of t
+		if (contents of c) is not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"} then error "not a number"
+	end repeat
+	return t as integer
+end whole
+
+-- strayMarker: the text holds a marker line that is not where this reply allows one: the start marker as the first
+-- line of the start element, or this tag's end marker as the last line. Another tag's or another attempt's marker
+-- on any line is a boundary.
+on strayMarker(v, isStart, endMark)
+	set ls to paragraphs of v
+	set lastAt to 0
+	repeat with i from 1 to count of ls
+		if my trimmed(item i of ls) is not "" then set lastAt to i
+	end repeat
+	repeat with i from 1 to count of ls
+		set l to my trimmed(item i of ls)
+		if my isMarkerLine(l) then
+			if not ((isStart and i is 1) or (l is endMark and i is lastAt)) then return true
+		end if
+	end repeat
+	return false
+end strayMarker
+
 -- isCodeLabel: element j is the language label of a code block: plain text right after a copy-code button and
 -- right before the code
 on isCodeLabel(recs, j)
@@ -349,6 +407,7 @@ on replyFrom(recs, tag)
 	-- passed on for the record.
 	set parts to tab & "message=" & my header(item startAt of recs)
 	set nMsg to 1
+	set at_ to my place(my header(item startAt of recs))
 	repeat with j from startAt to n
 		set rec to item j of recs
 		set r to role of rec
@@ -357,14 +416,20 @@ on replyFrom(recs, tag)
 		if j > startAt then
 			if my isMessageStart(rec) then
 				if (ident of rec) is "aibo-user-bubble" then return "error:reply-boundary"
+				-- join only the next message of the same channel list: same total, index one higher. A header that
+				-- cannot be read, or a gap (a message in between that is not in the list), is a boundary.
+				set nextAt to my place(my header(rec))
+				if at_ is missing value or nextAt is missing value then return "error:reply-boundary"
+				if item 1 of nextAt is not item 1 of at_ or item 2 of nextAt is not (item 2 of at_) + 1 then return "error:reply-boundary"
+				set at_ to nextAt
 				set nMsg to nMsg + 1
 				set parts to parts & tab & "message=" & my header(rec)
 				set body to my blankLine(body)
 				-- a message that opens with a code block starts with an element holding only the header
 				if v starts with "Claude, " and not ((desc of rec) starts with "Claude, ") then set skip to true
 			end if
-			if r is "AXStaticText" and my isMarker(v) and (my lastLine(v)) is not endMark then return "error:reply-boundary"
 		end if
+		if r is "AXStaticText" and not skip and my strayMarker(v, j is startAt, endMark) then return "error:reply-boundary"
 		if skip or r is "AXButton" then
 			-- buttons are never read
 		else if r is "AXStaticText" and my isCodeLabel(recs, j) then

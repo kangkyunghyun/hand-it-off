@@ -85,20 +85,22 @@ case $cmd in
     if [ "$head" = error:start-not-visible ] || [ "$head" = error:off-screen ]; then
       # The reply does not fit on screen. collect.js scrolls the dedicated window's list (never the main window)
       # from its start to its end, collects what it saw, and scrolls back to the bottom; the reader then reads the
-      # saved records. It keeps a few seconds of its time for scrolling back.
-      # Scrolling through a long reply takes a while, so it gets twice the time limit.
+      # saved records. Scrolling through a long reply takes a while, so it gets twice the time limit, and it stops
+      # scrolling through early enough to leave time for scrolling back. Its first line carries tab-separated fields
+      # (scroll-steps=, scroll-restore=), which go on with whatever the answer is, so the core can record them.
       recs=$(mktemp); trap 'rm -f "$recs"' EXIT
-      c=$(TIMEOUT=$((TIMEOUT * 2)) osa collect.js "$tag" "$APP_ID" "$CHANNEL" "$((TIMEOUT * 2 - 10))")
-      head=${c%%$'\n'*}
-      case $head in
-        records$'\t'*)
-          steps=${head#*steps=}
-          printf '%s\n' "$c" | sed 1d > "$recs"
-          r=$(osa read.applescript "$tag" "$APP_ID" "$CHANNEL" "$recs")
-          head=${r%%$'\n'*}
-          # keep how many scroll steps it took, for the record
-          case $head in reply|reply$'\t'*) r="$head"$'\t'"scroll-steps=$steps"$'\n'"${r#*$'\n'}"; head=reply ;; esac ;;
-      esac
+      c=$(TIMEOUT=$((TIMEOUT * 2)) osa collect.js "$tag" "$APP_ID" "$CHANNEL" "$((TIMEOUT * 2))")
+      chead=${c%%$'\n'*}; ccode=${chead%%$'\t'*}; fields=${chead#"$ccode"}
+      if [ "$ccode" = records ]; then
+        printf '%s\n' "$c" | sed 1d > "$recs"
+        r=$(osa read.applescript "$tag" "$APP_ID" "$CHANNEL" "$recs")
+        head=${r%%$'\n'*}
+        case $head in
+          reply|reply$'\t'*) printf '%s\n' "$head$fields" "${r#*$'\n'}"; exit 0 ;;
+          *) echo "$(code "$head")$fields"; exit 0 ;;
+        esac
+      fi
+      echo "$(code "$ccode")$fields"; exit 0
     fi
     case $head in
       reply|reply$'\t'*) printf '%s\n' "$r" ;;   # the raw reply follows on the next lines
@@ -191,8 +193,10 @@ case $cmd in
       reply-split) echo "Duet's reply runs over more than one message (Duet splits replies with code blocks), so it was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
       reply-boundary) echo "a message from someone else, another request's marker, or an element that cannot be read came between the reply's start and end markers, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
       reply-gap) echo "the reply's start is above the visible part of the \"$CHANNEL\" window, and scrolling up to it could not show every part in between, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
-      reply-too-long) echo "scrolling up to the start of the reply in the \"$CHANNEL\" window did not finish within the ${TIMEOUT}s time limit, so the reply was not saved. Duet did answer: the reply is in that window. A higher HAND_IT_OFF_OSA_TIMEOUT gives the reader more time; then wait for the reply again." ;;
-      scroll-failed) echo "the message list in the \"$CHANNEL\" window could not be scrolled up to the start of the reply, so the reply was not saved. Duet did answer: the reply is in that window." ;;
+      start-too-far) echo "scrolling up the \"$CHANNEL\" window to the start of the reply did not reach it in time, so the reply was not saved. Duet did answer: the reply is in that window. A higher HAND_IT_OFF_OSA_TIMEOUT gives the reader more time (it scrolls for twice that, less the time kept for scrolling back); then wait for the reply again." ;;
+      end-too-far) echo "the start of the reply was found, but scrolling down the \"$CHANNEL\" window to its end did not finish in time, so the reply was not saved. Duet did answer: the reply is in that window. A higher HAND_IT_OFF_OSA_TIMEOUT gives the reader more time; then wait for the reply again." ;;
+      scroll-up-failed) echo "the message list in the \"$CHANNEL\" window could not be scrolled up while looking for the start of the reply, so the reply was not saved. Duet did answer: the reply is in that window." ;;
+      scroll-down-failed) echo "the start of the reply was found, but the message list in the \"$CHANNEL\" window could not be scrolled down to its end, so the reply was not saved. Duet did answer: the reply is in that window." ;;
       duplicate-tag) echo "two replies in the \"$CHANNEL\" window start with the same marker, so neither was saved. Duet did answer: look at the replies in that window." ;;
       unexpected) echo "the Duet scripts returned something unexpected. Look at the Duet window and run again." ;;
       *) echo "" ;;
