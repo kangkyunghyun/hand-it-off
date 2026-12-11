@@ -24,7 +24,15 @@ on run argv
 			set AppleScript's text item delimiters to linefeed
 			set v to ps as text
 			set AppleScript's text item delimiters to tab
-			set end of recs to {role:item 1 of f, ident:item 2 of f, desc:item 3 of f, val:v, tbl:v}
+			-- optional fifth column: the element's own text when its value is empty (a table's rows, a group's text)
+			set t to v
+			if (count of f) > 4 then set t to item 5 of f
+			set AppleScript's text item delimiters to "\\n"
+			set ps to text items of t
+			set AppleScript's text item delimiters to linefeed
+			set t to ps as text
+			set AppleScript's text item delimiters to tab
+			set end of recs to {role:item 1 of f, ident:item 2 of f, desc:item 3 of f, val:v, tbl:t, title:""}
 		end if
 	end repeat
 	set AppleScript's text item delimiters to ""
@@ -33,7 +41,7 @@ end run
 AS
 ok() { echo >> "$tmp/passed"; }   # check runs at the end of a pipeline (a subshell), so count in a file
 fail() { echo "FAIL: $*" >&2; exit 1; }
-el() { printf '%s\t%s\t%s\t%s\n' "$@"; }   # el <role> <identifier> <description> <value>
+el() { printf '%s\t%s\t%s\t%s' "$@"; [ $# -lt 5 ] || printf '\t%s' "$5"; echo; }   # el <role> <identifier> <description> <value> [text]
 check() { # check <name> <want first line> [want body]; elements come on standard input
   cat > "$tmp/els"
   got=$(osascript "$tmp/harness.applescript" "$tmp/read.scpt" "$tmp/els" 2>&1 | tr '\r' '\n' || true)
@@ -60,6 +68,13 @@ bubble() { el AXStaticText aibo-user-bubble "나: [hand-it-off request t-1]" "[h
 { bubble; el AXStaticText "" "Claude, 1" "[result:t-1]"; el AXScrollArea "" "" "| h | h2 |\\n| --- | --- |\\n| [end:t-1] | text |\\n"; } | check "end marker row with other cells" error:reply-boundary
 # nothing but buttons and labels may follow that row inside the message
 { bubble; el AXStaticText "" "Claude, 1" "[result:t-1]"; el AXScrollArea "" "" "| h |\\n| --- |\\n| [end:t-1] |\\n"; el AXStaticText "" "" "PS"; } | check "text after the end row" error:end-not-last
+
+# a second table after the end row, inside the same message: the end marker is not the last line
+{ bubble; el AXStaticText "" "Claude, 1" "[result:t-1]"; el AXScrollArea "" "" "| h |\\n| --- |\\n| [end:t-1] |\\n"
+  el AXScrollArea "" "" "" "| x |\\n| --- |\\n| more |\\n"; } | check "second table after the end row" error:end-not-last
+# an element whose value is empty but that holds text (a table) after the end marker
+{ bubble; el AXStaticText "" "Claude, 1" "[result:t-1]"; el AXStaticText "" "" "[end:t-1]"; el AXScrollArea "" "" "" "| late | table |"; } | check "table with empty value after the end" error:end-not-last
+{ bubble; el AXStaticText "" "Claude, 1" "[result:t-1]"; el AXStaticText "" "" "[end:t-1]"; el AXGroup "" "a note" ""; } | check "described element after the end" error:end-not-last
 
 # a user message between the start and the end
 { bubble; el AXStaticText "" "Claude, 20:22, 3 of 5" "[result:t-1]"; el AXStaticText aibo-user-bubble "나: hello" "hello"

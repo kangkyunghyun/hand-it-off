@@ -30,7 +30,7 @@ Every command takes `--app <app>` (default `HAND_IT_OFF_APP`, else `duet`). `wai
 | 1 | The app said it could not do it | Tell the user the reason |
 | 2 | Error | Follow the printed next step |
 | 3 | Timeout | Files are kept; run `wait <id>` later |
-| 4 | Done marker without a result | `retry <id>`, then `post <id>` |
+| 4 | Done marker without a result | The app already finished: do not send again. Look in `outbox/` and ask the user to check the app window |
 | 5 | The send may have gone out (uncertain) | Do not send again. `wait <id> 300` only reads: if the reply comes, it went out. Otherwise the user checks the app window; `retry` then needs `--force` |
 | 6 | Setup needed | Nothing was sent; give the printed steps to the user, then run `check` |
 | 7 | Sent, but the reply could not be read or saved | Never post it again (the app already has it). Follow the printed fix and run `wait <id>`, or tell the user the reply is in the app window |
@@ -47,4 +47,4 @@ Environment variables win over `KEY=VALUE` lines in `~/.config/hand-it-off/confi
 | `HAND_IT_OFF_PREFLIGHT_TTL` | `600` seconds a passed setup check is remembered |
 | `HAND_IT_OFF_DUET_CHANNEL` | `hand-it-off` |
 | `HAND_IT_OFF_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
-| `HAND_IT_OFF_OSA_TIMEOUT` | `30` seconds per AppleScript call |
+| `HAND_IT_OFF_OSA_TIMEOUT` | `30` seconds per AppleScript call; at least 20 (a smaller value is raised to 20, and `check` says so) |

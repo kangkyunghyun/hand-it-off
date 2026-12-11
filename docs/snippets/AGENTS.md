@@ -14,7 +14,7 @@ When the user asks to hand a task off to an agent app on this Mac (for example "
    - 1: the app could not do it; tell the user why.
    - 2: follow the printed next step.
    - 3: timeout; run `hand-it-off wait <id>` later.
-   - 4: done marker without a result; run `hand-it-off retry <id>`, then `post <id>`.
+   - 4: done marker without a result: the app already finished the work, so do not send it again. Look in the work folder's `outbox/` for the result and tell the user the reply is in the dedicated app window.
    - 5: the send may have gone out. Do not send again. Run `hand-it-off wait <id> 300` (it only reads): if the reply comes, it went out and is saved. Otherwise ask the user to check the dedicated app window; only if the user confirms nothing was sent, run `retry <id> --force`, then `post <id>`.
    - 6: setup needed; nothing was sent. Give the printed steps to the user in order, then run `hand-it-off check --app duet` again.
    - 7: the request went out, but its reply could not be read or saved. Never post it again on your own. If the message names a fix, do it and run `hand-it-off wait <id>`; otherwise tell the user the reply is in the dedicated app window, and send a new request only if the user asks.

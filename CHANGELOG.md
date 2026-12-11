@@ -14,6 +14,12 @@ When you change README.md, change README.ko.md in the same commit (see AGENTS.md
 - Duet: fewer false "uncertain" sends. After pressing Send the adapter waits up to 5 s for the input to clear (it was 1 s), and it presses only with at least 10 s of the AppleScript time limit left, so the limit no longer stops the script right after a press. With less time left nothing is pressed and the core tries again (`busy:slow`).
 - After an uncertain send (exit 5), the message suggests `wait <id> 300`, which only reads, before asking the user to check the window.
 
+- The core retries only `busy:frontmost` and `busy:slow`; any other busy answer stops at once. Duet's send script reads the input again before giving up with a busy answer: if it no longer holds exactly the typed text (someone may have sent it), the answer is `uncertain` instead, so an automatic retry can never send the request twice.
+- Duet: `HAND_IT_OFF_OSA_TIMEOUT` is at least 20 seconds, so the send script always has 10 seconds to spare after pressing. A smaller value is raised to 20, and `check` says so.
+- Duet: the reader rejects anything with text after the end marker inside its message, including a second table, an element whose value is empty but that holds text, and a described element.
+- Exit code 4 (done marker without a result) no longer suggests `retry` and `post`: the app already finished the work, so the guidance is the outbox and the user.
+- Explanations for errors while reading say the request was already sent and must not be sent again (`explain <code> read`); before, a closed window during reading said nothing was sent.
+
 ### Added
 
 - `tests/duet-read.sh`: tests the Duet reader's boundary rules with made-up message-list elements (macOS only).

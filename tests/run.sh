@@ -27,7 +27,7 @@ case \$1 in
 $1
 about) echo "Fake app" ;;
 template) printf '[req {{TAG}}]\n{{BODY}}\nstart [result:{{TAG}}] end [end:{{TAG}}] or [failed:{{TAG}}]\n' ;;
-explain) echo "next step for \$2" ;;
+explain) echo "next step for \$2\${3:+ (\$3)}" ;;
 preflight) printf 'ok macos\nok channel\n' ;;
 open) echo ready ;;
 status) printf 'ready\nfrontmost=no\ninput=empty\n' ;;
@@ -149,6 +149,20 @@ rm -f "$tmp/n"
 fake "send) n=\$(cat $tmp/n 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/n; if [ \$n -lt 1 ]; then echo busy:frontmost; else echo sent; fi ;;"
 : > "$tmp/calls"; echo x | "$h" new b4 >/dev/null
 run post b4; [ "$code" = 0 ] && [ "$(grep -c '^fake status' "$tmp/calls")" = 2 ] || fail "busy from send: $code $out"; ok
+# only the busy kinds known to be safe to retry are retried (nothing typed is left behind); any other busy
+# answer stops at once with nothing recorded as sent
+rm -f "$tmp/n"
+fake "send) n=\$(cat $tmp/n 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/n; if [ \$n -lt 1 ]; then echo busy:slow; else echo sent; fi ;;"
+echo x | "$h" new b5 >/dev/null
+run post b5; [ "$code" = 0 ] && [ "$(cat "$tmp/n")" = 2 ] || fail "busy:slow should be retried: $code $out"; ok
+rm -f "$tmp/n"
+fake "send) n=\$(cat $tmp/n 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/n; echo busy:something-new ;;"
+echo x | "$h" new b6 >/dev/null
+HAND_IT_OFF_BUSY_WAIT=2 run post b6; [ "$code" = 2 ] && [ "$(cat "$tmp/n")" = 1 ] && [ ! -e "$W/outbox/b6.sent" ] && [ ! -e "$W/outbox/b6.sending" ] || fail "unknown busy should not be retried: $code $out"; ok
+fake "open) n=\$(cat $tmp/m2 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/m2; echo busy:something-new ;;"
+echo x | "$h" new b7 >/dev/null
+HAND_IT_OFF_BUSY_WAIT=2 run post b7; [ "$code" = 2 ] && [ "$(cat "$tmp/m2")" = 1 ] || fail "unknown busy from open should not be retried: $code $out"; ok
+fake ''
 # opening also waits while the app is busy
 fake "open) n=\$(cat $tmp/m 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/m; if [ \$n -lt 1 ]; then echo busy:frontmost; else echo opened; fi ;;"
 echo x | "$h" new b3 >/dev/null
@@ -179,14 +193,14 @@ echo 'x' > "$W/outbox/r1.attempt"; run prompt r1; [ "$code" = 2 ] || fail "bad a
 fake "read) echo error:end-not-last ;;"
 run ask s9 5 1 <<<"x"
 [ "$code" = 7 ] && [ ! -e "$W/outbox/s9.md" ] && [ "$("$h" status | grep '^s9 ')" = "s9 sent fake" ] || fail "read error: $code $out"; ok
-grep -q 'next step for error:end-not-last' <<<"$out" && grep -q 'already sent' <<<"$out" && grep -q 'Do not post it again' <<<"$out" && grep -q 'wait s9' <<<"$out" || fail "read error message: $out"; ok
+grep -q 'next step for error:end-not-last (read)' <<<"$out" && grep -q 'already sent' <<<"$out" && grep -q 'Do not post it again' <<<"$out" && grep -q 'wait s9' <<<"$out" || fail "read error message: $out"; ok
 if grep -qE 'retry s9|post s9' <<<"$out"; then fail "a read error should not suggest sending again: $out"; fi; ok
 run wait s9 2 1; [ "$code" = 7 ] || fail "wait after a read error: $code $out"; ok
 fake ''
 run wait s9 2 1; [ "$code" = 3 ] || fail "wait again once the reply is readable: $code $out"; ok
 # an app error while reading (for example the window closed) is exit 7 too: the request is already out
 fake "read) echo error:channel-window-not-found ;;"
-run ask s8 5 1 <<<"x"; [ "$code" = 7 ] && grep -q 'wait s8' <<<"$out" || fail "app error while reading: $code $out"; ok
+run ask s8 5 1 <<<"x"; [ "$code" = 7 ] && grep -q 'wait s8' <<<"$out" && grep -q 'next step for error:channel-window-not-found (read)' <<<"$out" || fail "app error while reading: $code $out"; ok
 fake ''
 
 # only bundled adapters: no setting, symlink, or odd name can load another one
@@ -220,6 +234,8 @@ run post l1 --app later; [ "$code" = 2 ] && grep -q 'not implemented yet' <<<"$o
 # .done without a result: exit 4, then retry
 echo x | "$h" new t4 >/dev/null; touch "$W/outbox/t4.done"
 run wait t4 5 1; [ "$code" = 4 ] || fail "done without result: $code"; ok
+# the app already finished the work: the message points to the outbox and the user, never to sending again
+grep -q 'Do not send it again' <<<"$out" && grep -q "$W/outbox" <<<"$out" && ! grep -qE 'retry t4|post t4' <<<"$out" || fail "done without result message: $out"; ok
 grep -q 't4 new' <<<"$("$h" retry t4)" || fail "retry after done"; ok
 run wait t4 1 1; [ "$code" = 2 ] && grep -q 'post t4' <<<"$out" || fail "wait on an unsent id"; ok
 

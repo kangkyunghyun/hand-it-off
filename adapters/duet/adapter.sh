@@ -3,7 +3,7 @@
 # Interface: docs/adapters.md. Settings (environment only; the core exports config file values):
 #   HAND_IT_OFF_DUET_CHANNEL  dedicated Duet channel, used as its window title   default hand-it-off
 #   HAND_IT_OFF_DUET_APP_ID   Duet bundle id                                    default com.anthropic.aibo.macOS
-#   HAND_IT_OFF_OSA_TIMEOUT   seconds one AppleScript may run before it is killed  default 30
+#   HAND_IT_OFF_OSA_TIMEOUT   seconds one AppleScript may run before it is killed  default 30, at least 20
 #   HAND_IT_OFF_OSASCRIPT     replaces osascript in tests
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -13,6 +13,11 @@ OSA=${HAND_IT_OFF_OSASCRIPT:-osascript}
 
 TIMEOUT=${HAND_IT_OFF_OSA_TIMEOUT:-30}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || TIMEOUT=30   # 0 or anything but a positive whole number would turn the limit off
+# At least 20 s with the real osascript: send.applescript presses only with 10 s to spare, and a shorter limit
+# would leave it no time to type and check first. (A fake osascript in tests keeps short limits.)
+MIN_TIMEOUT=20; raised=""
+if [ "$OSA" = osascript ] && [ "$TIMEOUT" -lt "$MIN_TIMEOUT" ]; then raised=$TIMEOUT; TIMEOUT=$MIN_TIMEOUT; fi
+raised_note() { [ -z "$raised" ] || printf 'HAND_IT_OFF_OSA_TIMEOUT=%s is below the minimum of %ss; using %ss' "$raised" "$MIN_TIMEOUT" "$TIMEOUT"; }
 
 # osa <script> <args...>: run one AppleScript with a time limit. Prints its output; on the limit prints
 # error:timeout. The script runs in its own process group, and the whole group is killed when time is up.
@@ -52,7 +57,7 @@ tab_fix="turn off window tabbing for Duet and restart it (defaults write $APP_ID
 
 cmd=${1:-}; shift || true
 case $cmd in
-  about) echo "Claude Duet (unofficial): supported; channel \"$CHANNEL\"; AppleScript time limit ${TIMEOUT}s" ;;
+  about) echo "Claude Duet (unofficial): supported; channel \"$CHANNEL\"; AppleScript time limit ${TIMEOUT}s${raised:+ ($(raised_note))}" ;;
   template) cat "$here/reply.md" ;;
   status)
     r=$(osa open.applescript "$APP_ID" "$CHANNEL" status)
@@ -84,6 +89,7 @@ case $cmd in
       echo "fail macos hand-it-off drives Mac apps; run it on macOS."; exit 0
     fi
     echo "ok macos"
+    [ -z "$raised" ] || echo "ok time-limit ($(raised_note))"
     r=$(osa preflight.applescript "$APP_ID" "$CHANNEL")
     case ${r%%$'\n'*} in
       ok\ *|fail\ *) ;;
@@ -109,6 +115,27 @@ case $cmd in
       esac
     done ;;
   explain)
+    # explain <code> read: the error came while reading a request that was already sent. Never say that nothing was
+    # sent, and never ask to send again; after the fix the core's wait picks up the reply.
+    if [ "${2:-}" = read ]; then
+      sent="The request was already sent; do not send it again."
+      case ${1#error:} in
+        automation) echo "this app may not control System Events, so the reply could not be read. $sent Allow it in System Settings > Privacy & Security > Automation, then wait for the reply." ;;
+        accessibility) echo "Accessibility permission is missing, so the reply could not be read. $sent Enable the app that runs this command in System Settings > Privacy & Security > Accessibility, then wait for the reply." ;;
+        app-not-running) echo "Duet is not running, so the reply could not be read. $sent Open Duet, then wait for the reply; it may be lost if Duet quit while answering." ;;
+        no-window) echo "Duet has no window, so the reply could not be read. $sent Click Duet in the Dock, open the \"$CHANNEL\" window (hand-it-off open --app duet), then wait for the reply." ;;
+        channel-not-found) echo "no channel named \"$CHANNEL\" in the Duet sidebar, so the reply could not be read. $sent Check HAND_IT_OFF_DUET_CHANNEL; it must be the channel the request went to." ;;
+        channel-window-not-found) echo "the window \"$CHANNEL\" is not open, so the reply could not be read. $sent Open it with: hand-it-off open --app duet, then wait for the reply." ;;
+        ambiguous-window) echo "more than one Duet window is titled \"$CHANNEL\", so the reply could not be read. $sent Close the extra one, then wait for the reply." ;;
+        channel-tabbed) echo "the window \"$CHANNEL\" is attached as a tab, so the reply could not be read. $sent To fix it, $tab_fix; then wait for the reply." ;;
+        window-state-unknown) echo "could not tell whether the window \"$CHANNEL\" is a window of its own, so the reply could not be read. $sent Look at the Duet window, then wait for the reply." ;;
+        messages-not-found) echo "the message list was not found in \"$CHANNEL\", so the reply could not be read. $sent Make sure the window shows the conversation, then wait for the reply." ;;
+        timeout) echo "reading the \"$CHANNEL\" window did not finish within ${TIMEOUT}s. $sent Check that Duet responds, then wait for the reply." ;;
+        unexpected) echo "the Duet reader returned something unexpected. $sent Look at the \"$CHANNEL\" window; the reply is there." ;;
+        *) "$0" explain "$1" ;;   # reply-split, reply-boundary, duplicate-tag, end-not-last: written for reading already
+      esac
+      exit 0
+    fi
     case ${1:-} in
       busy:slow|slow) echo "Duet answered too slowly to press Send with time to spare, so nothing was pressed and the typed text was cleared. Wait until Duet responds (it may be busy with another reply), then run again." ;;
       busy:*|frontmost) echo "Duet stayed the frontmost app, so nothing was typed. Switch to another app and run again." ;;

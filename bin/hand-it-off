@@ -77,11 +77,14 @@ explain() { # explain <result code>: print the adapter's next step and exit 2
   die "${m:-the $APP adapter returned $1}"
 }
 
+# retryable <result>: busy answers known to leave nothing behind (nothing pressed, our typed text cleared), so the
+# same step may run again. Any other busy answer stops at once: retrying it could send the request twice.
+retryable() { case $1 in busy:frontmost|busy:slow) return 0 ;; esac; return 1; }
 until_free() { # until_free <adapter args...>: rerun while the app is busy, up to BUSY_WAIT seconds
   local r start waited=""; start=$(date +%s)
   while :; do
     r=$(adapter "$@")
-    case $r in busy:*) ;; *) printf '%s' "$r"; return 0 ;; esac
+    retryable "${r%%$'\n'*}" || { printf '%s' "$r"; return 0; }
     if [ $(( $(date +%s) - start )) -ge "$BUSY_WAIT" ]; then printf '%s' "$r"; return 0; fi
     [ -n "$waited" ] || { note "$APP is in use (${r#busy:}); waiting up to ${BUSY_WAIT}s"; waited=1; }
     sleep "$BUSY_POLL"
@@ -150,7 +153,7 @@ send_checked() { # send_checked <message file>: gate then send, again while busy
   while :; do
     r=$(gate)
     [ "$r" != ready ] || r=$(adapter send "$1")
-    case $r in busy:*) ;; *) printf '%s' "$r"; return 0 ;; esac
+    retryable "${r%%$'\n'*}" || { printf '%s' "$r"; return 0; }
     if [ $(( $(date +%s) - start )) -ge "$BUSY_WAIT" ]; then printf '%s' "$r"; return 0; fi
     [ -n "$waited" ] || { note "$APP is in use (${r#busy:}); waiting up to ${BUSY_WAIT}s"; waited=1; }
     sleep "$BUSY_POLL"
@@ -163,7 +166,10 @@ core_error() { # messages for codes the core itself makes
     *) explain "$1" ;;
   esac
 }
-busy_die() { die "$APP stayed in use for ${BUSY_WAIT}s, so nothing was sent. $(adapter explain "$1" | head -n 1)"; }
+busy_die() {
+  if retryable "$1"; then die "$APP stayed in use for ${BUSY_WAIT}s, so nothing was sent. $(adapter explain "$1" | head -n 1)"; fi
+  die "$APP answered $1, so nothing was sent. $(adapter explain "$1" | head -n 1)"
+}
 
 open_window() { # make the dedicated window ready; adapters never close it
   local r; r=$(until_free open)
@@ -275,7 +281,7 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   case $head in
     reply) ;;
     waiting|waiting:*|partial) return 1 ;;
-    *) local m; m=$(adapter explain "$head" | head -n 1); read_fail "$id" "${m:-the $APP adapter returned $head}" ;;
+    *) local m; m=$(adapter explain "$head" read | head -n 1); read_fail "$id" "${m:-the $APP adapter returned $head}" ;;
   esac
   # The core checks the markers again instead of trusting the adapter: the first non-blank line is exactly
   # this attempt's start marker, the last non-blank line is exactly its end marker, and no marker of this tag
@@ -319,7 +325,10 @@ wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done 
   while :; do
     case $(state "$id") in
       done)
-        [ -f "$OUT/$id.md" ] || { echo "$NAME: $OUT/$id.done exists but $OUT/$id.md does not. Run retry $id." >&2; exit 4; }
+        [ -f "$OUT/$id.md" ] || {
+          echo "$NAME: $OUT/$id.done exists but $OUT/$id.md does not, so $APP finished the work but the result file is missing." >&2
+          echo "$NAME: Do not send it again. Look in $OUT for the result, and ask the user to check the reply in the dedicated $APP window." >&2
+          exit 4; }
         echo "done: $OUT/$id.md ($(( $(date +%s) - start ))s)"; cat "$OUT/$id.md"; exit 0 ;;
       failed) echo "failed: $(cat "$OUT/$id.failed")"; exit 1 ;;
       none) die "unknown id: $id. See status." ;;
@@ -473,7 +482,7 @@ $NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; n
 
 Every command takes --app <app> (default: ${VAR}_APP, else duet). wait uses the app the id was sent to.
 Exit codes for ask, post, and wait: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout,
-4 done marker without result, 5 the send may have gone out (uncertain): never send again without the user checking the app first,
+4 done marker without result: the app finished, so do not send again; look in the outbox and ask the user, 5 the send may have gone out (uncertain): never send again without the user checking the app first,
 6 setup needed: nothing was sent; give the printed steps to the user, then run check,
 7 sent, but the reply could not be read or saved: never post it again; follow the message, run wait, or ask the user.
 Work folder: $WORKDIR

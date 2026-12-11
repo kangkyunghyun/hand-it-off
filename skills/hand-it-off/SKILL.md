@@ -39,7 +39,7 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 | 1 | The app replied that it could not do it | Tell the user the reason |
 | 2 | Error | The message says what to do next. Follow it or pass it to the user |
 | 3 | Timeout | Files are kept. Run `hand-it-off wait <id>` later |
-| 4 | Done marker without a result | `hand-it-off retry <id>`, then `post <id>` |
+| 4 | Done marker without a result | The app already finished the work: do not send it again. Look in `<work folder>/outbox/` for the result, and tell the user the reply is in the dedicated app window. Run `retry` and `post` only if the user asks for a new run |
 | 5 | The send may have gone out (uncertain) | Do not send again. Run `hand-it-off wait <id> 300` (it only reads): if the reply comes, the send went out and the reply is saved. If it times out, tell the user to check the dedicated app window. Only if the user confirms nothing was sent: `retry <id> --force`, then `post <id>` |
 | 6 | Setup needed; nothing was sent | Give the printed steps to the user in order, wait until they are done, then run `check` again |
 | 7 | The request went out, but its reply could not be read or saved | Never post it again on your own: the app already has the request, and sending it again makes it do the work twice. If the message names a fix (for example a closed window), do it, then run `hand-it-off wait <id>`. Otherwise tell the user the reply is in the dedicated app window, and send a new request only if the user asks |
@@ -48,7 +48,7 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 
 Ask for one message without code blocks; the message `post` types already says so. Duet splits a reply that contains a code block into several messages, and a split reply is not saved. If file contents are needed, ask for them in the reply body. Tables are fine.
 
-Run `retry` and `post` again only when nothing went out (exit 2 from sending, 4, or 5 after the user checked). After exit 7 the request already went out.
+Run `retry` and `post` again only when nothing went out: exit 2 from sending, or exit 5 after the user confirmed nothing was sent. After exit 4 and exit 7 the request already went out.
 
 ## Setup comes first
 
@@ -63,7 +63,7 @@ Before the first request in a conversation, run `hand-it-off check --app duet`. 
 - The send button is found by accessibility identifier inside the dedicated window's composer, and only if exactly one such button is there. Buttons that act outside the conversation are refused; for Duet, a button marked with an email recipient or draft (English or Korean labels) is never pressed. Approval cards are never clicked.
 - Each send gets a new tag `<id>-<attempt>`. The app is asked to start the reply with `[result:<tag>]` (or `[failed:<tag>]`) and end it with `[end:<tag>]`. Only that one message is read; user messages, other tags, other messages, and buttons are skipped. The end marker counts only as the message's last line, and the command checks both markers again before it saves. An empty reply is saved as a failure. Reading never clicks, types, or scrolls.
 - `outbox/<id>.sending` (a directory) and `outbox/<id>.sent` keep an id from being sent twice. If anything goes wrong after send was pressed (including a timeout), the id is recorded as sent (uncertain) and not resent. Each attempt's tag comes from a counter in `outbox/<id>.attempt` that only grows.
-- Every call into the app has a time limit (`HAND_IT_OFF_OSA_TIMEOUT`, default 30 s).
+- Every call into the app has a time limit (`HAND_IT_OFF_OSA_TIMEOUT`, default 30 s, at least 20 s).
 
 ## Settings
 
@@ -76,7 +76,7 @@ Environment variables win over `~/.config/hand-it-off/config` (`KEY=VALUE` lines
 | `HAND_IT_OFF_BUSY_WAIT` | `300` (seconds) |
 | `HAND_IT_OFF_DUET_CHANNEL` | `hand-it-off` |
 | `HAND_IT_OFF_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
-| `HAND_IT_OFF_OSA_TIMEOUT` | `30` (seconds per AppleScript call) |
+| `HAND_IT_OFF_OSA_TIMEOUT` | `30` (seconds per AppleScript call; at least 20, a smaller value is raised to 20) |
 | `HAND_IT_OFF_PREFLIGHT_TTL` | `600` (seconds a passed setup check is remembered) |
 
 ## Limits

@@ -255,7 +255,18 @@ on isEndRow(row_, endMark)
 	return my trimmed(parts as text) is endMark
 end isEndRow
 
--- a record is one element of the message list: {role, ident, desc, val, tbl} (tbl: a table as Markdown rows)
+-- hasText: the element shows text other than a UI label, in its value, its own text (tables, groups), its
+-- description, or its title
+on hasText(rec)
+	repeat with v in {val of rec, tbl of rec, desc of rec, title of rec}
+		set v to my trimmed(contents of v)
+		if v is not "" and not my isTail(v) then return true
+	end repeat
+	return false
+end hasText
+
+-- a record is one element of the message list: {role, ident, desc, val, tbl, title}. tbl is the element's own text
+-- for a container: a table as Markdown rows, or the text inside any other element that is not plain text
 on isMessageStart(rec)
 	return (desc of rec) starts with "Claude, " or (val of rec) starts with "Claude, " or (ident of rec) is "aibo-user-bubble"
 end isMessageStart
@@ -340,8 +351,7 @@ on replyFrom(recs, tag)
 	repeat with j from (endAt + 1) to n
 		set rec to item j of recs
 		if my isMessageStart(rec) then exit repeat
-		set v to my trimmed(val of rec)
-		if (role of rec) is not "AXButton" and v is not "" and not my isTail(v) then return "error:end-not-last"
+		if (role of rec) is not "AXButton" and my hasText(rec) then return "error:end-not-last"
 	end repeat
 	return "reply" & linefeed & body
 end replyFrom
@@ -388,8 +398,12 @@ on run argv
 		set el to el of it_
 		set r to my attr(el, "AXRole")
 		set t to ""
-		if r is "AXScrollArea" then set t to my tableText(el)
-		set end of recs to {role:r, ident:my attr(el, "AXIdentifier"), desc:my attr(el, "AXDescription"), val:my attr(el, "AXValue"), tbl:t}
+		if r is "AXScrollArea" then
+			set t to my tableText(el)
+		else if r is not in {"AXStaticText", "AXHeading", "AXButton"} then
+			set t to my innerText(el, 0)
+		end if
+		set end of recs to {role:r, ident:my attr(el, "AXIdentifier"), desc:my attr(el, "AXDescription"), val:my attr(el, "AXValue"), tbl:t, title:my attr(el, "AXTitle")}
 	end repeat
 	return my replyFrom(recs, tag)
 end run

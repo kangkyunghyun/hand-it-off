@@ -11,7 +11,8 @@
 -- "uncertain" (the message may have gone out); before that, failures are error:<reason> and nothing was sent.
 -- The caller stops the script after [time limit] seconds (default 30). Send is pressed only while at least 10 s
 -- (half the limit, for a short limit) are left, so the limit does not cut off the check after the press; with less
--- time left the typed text is cleared and the answer is busy:slow (nothing pressed; the caller tries again).
+-- time left the answer is busy:slow (nothing pressed; the caller tries again), but only after the input was read
+-- again and still held exactly our text, which is then cleared; if it was empty or changed, the answer is uncertain.
 -- After pressing, the input must turn empty within 5 s; Duet can be slow to clear it while it is busy.
 -- Output: sent | uncertain | busy:<reason> | error:<reason>. If typed text could not be sent before pressing,
 -- the input is cleared again, but only while it still holds exactly our text.
@@ -202,6 +203,23 @@ on clearOurs(t, msg)
 	if my sameText(my attr(t, "AXValue"), msg) then my clearInput(t)
 end clearOurs
 
+-- backOff: give up before pressing, with the answer the caller may retry. Only if the input still holds exactly
+-- our text is it cleared and the busy answer returned (nothing pressed, safe to try again). If it is empty or holds
+-- other text, someone may have sent our text in the meantime, so the answer is uncertain and nothing is retried.
+on backOff(t, msg, reason)
+	tell application "System Events"
+		try
+			set cur to value of attribute "AXValue" of t
+		on error
+			return "uncertain"
+		end try
+	end tell
+	if cur is missing value then return "uncertain"
+	if not my sameText(cur as text, msg) then return "uncertain"
+	my clearInput(t)
+	return reason
+end backOff
+
 on run argv
 	set msgPath to item 1 of argv
 	set appId to item 2 of argv
@@ -271,16 +289,10 @@ on run argv
 	end if
 
 	-- press only with time to spare: a time limit hit after the press would leave the send uncertain
-	if ((current date) - t0) > (limit - spare) then
-		my clearOurs(t, msg)
-		return "busy:slow"
-	end if
+	if ((current date) - t0) > (limit - spare) then return my backOff(t, msg, "busy:slow")
 	-- last check right before pressing: nobody came to Duet, and the input holds exactly what we typed
 	tell application "System Events" to set fm to frontmost of p
-	if fm then
-		my clearOurs(t, msg)
-		return "busy:duet-in-use"
-	end if
+	if fm then return my backOff(t, msg, "busy:duet-in-use")
 	if not my sameText(my attr(t, "AXValue"), msg) then return "error:input-changed"
 
 	do shell script "printf pressing > " & quoted form of markPath

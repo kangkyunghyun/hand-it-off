@@ -45,19 +45,19 @@ result code from the table below. Anything an adapter cannot do yet answers `err
 | `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent`, `uncertain`, `busy:<reason>`, `error:<code>` |
 | `read <tag>` | read the one reply carrying this tag. Never click, type, or scroll | `waiting`, `waiting:<reason>`, `partial`, `reply` followed by the raw reply, `error:<code>` |
 | `preflight` | look only; check everything the app needs, in order | one line per check: `ok <check>` or `fail <check> <the step a person takes>`; or `error:<code>`. Stop at a failure that later checks depend on |
-| `explain <code>` | one line telling the user what to do about `error:<code>` or `busy:<reason>` | free text |
+| `explain <code> [read]` | one line telling the user what to do about `error:<code>` or `busy:<reason>`. With `read`, the error came while reading a request that was already sent: never say nothing was sent, and never ask to send again | free text |
 
 Result codes:
 
 - `ready` / `opened`: the dedicated window is usable (`opened` means the adapter just opened it).
 - `not-open`: the dedicated window is not open (from `status`).
 - `sent`: the message went out and the input box is empty again.
-- `busy:<reason>`: the app is in use (for example it is the frontmost app) or too slow to press with time to spare. Nothing was pressed. The core retries every few seconds, up to `HAND_IT_OFF_BUSY_WAIT`.
+- `busy:<reason>`: the app is in use (for example it is the frontmost app) or too slow to press with time to spare. Nothing was pressed, and any text the adapter typed was cleared. The core retries only the reasons on its list (`busy:frontmost`, `busy:slow`) every few seconds, up to `HAND_IT_OFF_BUSY_WAIT`; any other reason stops at once. An adapter that gives up before pressing must read the input again: if it no longer holds exactly the typed text, someone may have sent it, so the answer is `uncertain`, not `busy`.
 - `error:<code>` from `send`: **only before the send button was pressed**. The core releases the reservation, so the same id can be posted again.
 - `uncertain`: the send button was pressed (or pressing was attempted), and then anything went wrong, including a timeout or a crash. The message may have gone out. The core records the id as sent with `uncertain=1`, exits with code 5, shows it in `status`, and refuses `retry` without `--force`.
 - `waiting`, `waiting:<reason>`, `partial`: no complete reply yet; the core keeps polling.
 - `reply` then the raw reply on the following lines, from the start marker line (`[result:<tag>]` or `[failed:<tag>]`) to the end marker line (`[end:<tag>]`). The end marker counts only as a line of its own that closes the message.
-- `error:<code>`: stop. The core prints `explain <code>` and exits 2 (from `read`: exit 7, because the request already went out and must not be sent again). The core never retries an error.
+- `error:<code>`: stop. The core prints `explain <code>` and exits 2 (from `read` it prints `explain <code> read`: exit 7, because the request already went out and must not be sent again). The core never retries an error.
 
 ## Rules every adapter keeps
 

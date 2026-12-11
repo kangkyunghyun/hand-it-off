@@ -70,7 +70,10 @@ for v in abc 0 -5 1.5 ''; do
   set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT="$v" "$a" about 2>&1); set -e
   grep -q 'time limit 30s' <<<"$out" || fail "timeout '$v' should fall back to 30: $out"
 done; ok
-set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT=7 "$a" about 2>&1); set -e; grep -q 'time limit 7s' <<<"$out" || fail "timeout 7"; ok
+# with the real osascript the limit is at least 20 s, so the send script always has 10 s to spare after pressing
+# (about runs no AppleScript; the fake osascript above keeps short limits so these tests stay fast)
+out=$(env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_OSA_TIMEOUT=7 "$a" about 2>&1); grep -q 'time limit 20s' <<<"$out" && grep -q 'below the minimum' <<<"$out" || fail "timeout 7 should be raised to 20: $out"; ok
+out=$(env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_OSA_TIMEOUT=45 "$a" about 2>&1); grep -q 'time limit 45s' <<<"$out" && ! grep -q 'minimum' <<<"$out" || fail "timeout 45: $out"; ok
 # a config file cannot choose what runs as osascript (only the environment can)
 printf '#!/bin/sh\ntouch %s/pwned\necho not-open\n' "$tmp" > "$tmp/evil"; chmod +x "$tmp/evil"
 printf 'HAND_IT_OFF_OSASCRIPT=%s\n' "$tmp/evil" > "$tmp/config"
@@ -94,6 +97,14 @@ for c in automation accessibility app-not-running no-window channel-not-found ch
 done
 [ -n "$("$a" explain busy:frontmost)" ] || fail "no explanation for busy"; ok
 grep -q 'slow' <<<"$("$a" explain busy:slow)" || fail "explanation for busy:slow: $("$a" explain busy:slow)"; ok
+# while reading, the request already went out: no explanation says nothing was sent, and none asks to send again
+for c in automation accessibility app-not-running no-window channel-not-found channel-window-not-found ambiguous-window channel-tabbed \
+         messages-not-found window-state-unknown timeout unexpected reply-split reply-boundary duplicate-tag end-not-last; do
+  m=$("$a" explain "error:$c" read)
+  [ -n "$m" ] || fail "no read explanation for $c"
+  if grep -qiE 'nothing was (sent|typed|pressed)|retry|post again|send again|run again' <<<"$m"; then fail "read explanation for $c contradicts an already sent request: $m"; fi; ok
+done
+grep -q 'nothing was sent' <<<"$("$a" explain error:channel-window-not-found)" || fail "send explanation for a missing window"; ok
 # a reply that could not be read was still delivered: the explanation never asks to send it again
 for c in reply-split reply-boundary duplicate-tag end-not-last; do
   m=$("$a" explain "error:$c")
