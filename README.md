@@ -1,6 +1,4 @@
-# hand-it-off
-
-An unofficial skill that hands tasks from your coding agent to an agent app on your Mac and brings the reply back.
+hand-it-off: Hand tasks from your coding agent to personal agent apps (Claude Duet now, more later). Unofficial, not affiliated with Anthropic or Meta.
 
 **macOS only.** Works with Claude Code, Codex, and other agents that read `SKILL.md` and run shell commands.
 
@@ -9,7 +7,7 @@ An unofficial skill that hands tasks from your coding agent to an agent app on y
 | Claude Duet | `duet` | supported (default) |
 | Muse by Meta | `muse` | planned |
 
-hand-it-off is not affiliated with, endorsed by, or sponsored by Anthropic or Meta. Claude Duet and Muse are named only as the apps it works with.
+Not endorsed or sponsored by Anthropic or Meta. Claude Duet and Muse are named only as the apps it works with.
 
 You ask your agent to "hand this off to Duet". The agent types the request into a dedicated conversation window of that app, waits for the reply, saves it to a local file, and summarizes it for you. Your main conversation in the app is not touched.
 
