@@ -301,6 +301,81 @@ run check; fake "send) echo error:send-button-not-found ;;"; echo x | "$h" new c
 fake '' 
 fake ''
 
+# files in the reply: text files of this attempt's tag are saved to outbox/<id>/, never over an existing file;
+# other names, unclosed sections, and attachments are listed; sections leave the result
+fake "read) printf 'reply\n'; sed \"s/TAG/\$2/g\" $tmp/reply.txt ;;"
+cat > "$tmp/reply.txt" <<'EOF'
+[result:TAG]
+Here are the files.
+
+[file:weather-TAG.md]
+
+# Weather APIs
+
+| API | Key |
+| --- | --- |
+| Open-Meteo | no |
+| [end-file:weather-TAG.md] |  |
+
+[file:data-TAG.csv]
+
+```
+api,limit
+open-meteo,10000
+```
+
+[end-file:data-TAG.csv]
+
+[file:old-f0-1.md]
+older attempt
+[end-file:old-f0-1.md]
+
+[file:../escape-TAG.md]
+x
+[end-file:../escape-TAG.md]
+
+[attachment:chart-TAG.png]
+
+[end:TAG]
+EOF
+run ask f1 5 1 <<<"Make two files"
+[ "$code" = 0 ] || fail "files ask: $code $out"; ok
+printf '# Weather APIs\n\n| API | Key |\n| --- | --- |\n| Open-Meteo | no |\n' | cmp -s - "$W/outbox/f1/weather-f1-1.md" || fail "md file: $(cat "$W/outbox/f1/weather-f1-1.md")"; ok
+printf 'api,limit\nopen-meteo,10000\n' | cmp -s - "$W/outbox/f1/data-f1-1.csv" || fail "csv file (fence kept?): $(cat "$W/outbox/f1/data-f1-1.csv")"; ok
+[ "$(ls "$W/outbox/f1")" = "$(printf 'data-f1-1.csv\nweather-f1-1.md')" ] && [ ! -e "$W/outbox/escape-f1-1.md" ] || fail "only this tag's files: $(ls -R "$W/outbox")"; ok
+r="$W/outbox/f1.md"
+grep -q '^Here are the files.$' "$r" && ! grep -qF '[file:weather' "$r" && ! grep -q 'open-meteo,10000' "$r" && ! grep -qF '[attachment:' "$r" || fail "sections left the result: $(cat "$r")"; ok
+grep -qF '[file:old-f0-1.md]' "$r" && grep -q '^older attempt$' "$r" || fail "another tag's section stays as text: $(cat "$r")"; ok
+grep -q "^- saved: $W/outbox/f1/weather-f1-1.md (" "$r" && grep -q "^- saved: $W/outbox/f1/data-f1-1.csv (27 bytes)$" "$r" &&
+  grep -q '^- not saved: old-f0-1.md is not' "$r" && grep -q '^- not saved: ../escape-f1-1.md is not' "$r" &&
+  grep -q '^- not received: chart-f1-1.png was attached' "$r" || fail "files list: $(cat "$r")"; ok
+# an existing file is kept, a second file with the same name is not saved, an unclosed section stays as text
+mkdir -p "$W/outbox/f2"; echo keep > "$W/outbox/f2/a-f2-1.md"
+cat > "$tmp/reply.txt" <<'EOF'
+[result:TAG]
+[file:a-TAG.md]
+new
+[end-file:a-TAG.md]
+[file:b-TAG.csv]
+first
+[end-file:b-TAG.csv]
+[file:b-TAG.csv]
+second
+[end-file:b-TAG.csv]
+[file:c-TAG.md]
+never closed
+[end:TAG]
+EOF
+run ask f2 5 1 <<<"x"
+[ "$code" = 0 ] && [ "$(cat "$W/outbox/f2/a-f2-1.md")" = keep ] && [ "$(cat "$W/outbox/f2/b-f2-1.csv")" = first ] && [ ! -e "$W/outbox/f2/c-f2-1.md" ] || fail "conflicts: $code $(ls "$W/outbox/f2")"; ok
+r="$W/outbox/f2.md"
+grep -q "already exists and was kept" "$r" && grep -q 'two files with this name' "$r" && grep -q '^- not saved: c-f2-1.md has no' "$r" && grep -q '^never closed$' "$r" || fail "conflict list: $(cat "$r")"; ok
+# a reply without sections is saved as it is, with no folder and no list
+printf '[result:TAG]\nplain answer\n[end:TAG]\n' > "$tmp/reply.txt"
+run ask f3 5 1 <<<"x"
+[ "$(cat "$W/outbox/f3.md")" = "plain answer" ] && [ ! -e "$W/outbox/f3" ] || fail "no sections: $(cat "$W/outbox/f3.md")"; ok
+fake ''
+
 # help lists the bundled adapters (the real ones too); status lists requests with their app
 help=$("$h" help); grep -q 'other: Fake app' <<<"$help" && grep -q '  duet: ' <<<"$help" || fail "help apps"; ok
 grep -q '^a1 done fake$' <<<"$("$h" status)" || fail "status"; ok

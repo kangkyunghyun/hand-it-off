@@ -18,6 +18,10 @@ hand-it-off version
 
 Every command takes `--app <app>` (default `HAND_IT_OFF_APP`, else `duet`). `wait` uses the app the id was sent to. Replies are saved to `~/.local/share/hand-it-off/outbox/<id>.md`.
 
+## Files
+
+To get a file back, ask for it by name in the request (for example "a Markdown table in weather.md"). The message asks the app to name it `<name>-<tag>.<ext>` and to put a `.md` or `.csv` file's contents in the reply between `[file:<name>]` and `[end-file:<name>]` lines. `wait` saves each such file of this attempt to `outbox/<id>/<name>` and adds a `## Files` list to the end of `outbox/<id>.md`. It never overwrites an existing file. Other files (images, PDFs) stay attached in the app's dedicated window; the list names them, and the user saves them from there.
+
 ## Setup check
 
 `ask`, `post`, `open`, and `wait` (while a reply is pending) first check, in order: macOS, the app installed, the app running, Automation permission for System Events, Accessibility permission, the app's main window (signed in), window tabbing set to manual, the dedicated channel, and its window. If anything is missing, nothing is sent or read: the command prints only the missing steps, numbered, and exits 6. A full pass is remembered for `HAND_IT_OFF_PREFLIGHT_TTL` seconds (default 600) per version, app, and app settings; any failure or app error checks again. `check` always checks and shows every line.

@@ -8,4 +8,5 @@
 - Tab detection was measured only for a separate window; a window attached as a tab was not reproduced.
 - Whether requests show up in Duet's memory or briefings is not verified.
 - Missing Accessibility or Automation permission was tested only with a fake `osascript`. The setup check cannot tell reliably whether Duet is signed in; it checks that Duet's main window (or the dedicated window) is there.
-- Not supported yet: Muse, attachments, Duet's connected-computer mode, recurring Duet tasks.
+- Files: only `.md` and `.csv` come back, as text in the reply (see [cli.md](cli.md#files)). Duet renders the reply as Markdown, and the reader turns it back into Markdown (headings, lists, tables), so a Markdown file's formatting may differ from Duet's original; links keep only their text. Images, PDFs, and other attachments are not received. Duet keeps no local copy of an attachment until someone opens or saves it, the attachment card shows no file path, and its save and open actions show windows (a save sheet, Finder, Preview), so they stay in the dedicated window.
+- Not supported yet: Muse, binary attachments, Duet's connected-computer mode, recurring Duet tasks.

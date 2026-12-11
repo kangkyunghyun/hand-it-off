@@ -4,6 +4,12 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 When you change README.md, change README.ko.md in the same commit (see AGENTS.md).
 
+## Unreleased
+
+### Added
+
+- Text files from the reply. The message asks the app to put a requested `.md` or `.csv` file into the reply between `[file:<name>]` and `[end-file:<name>]` lines, with the attempt's tag in the name, and to list other attached files as `[attachment:<name>]`. The core saves this attempt's files to `outbox/<id>/<name>`, never over an existing file, leaves other tags' sections in the text, and ends `outbox/<id>.md` with a `## Files` list. Images, PDFs, and other attachments are listed but not received.
+
 ## 0.1.1 (2026-12-11)
 
 ### Fixed

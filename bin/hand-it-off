@@ -15,6 +15,7 @@
 #   outbox/<id>.sending  send in progress (a directory, so only one sender wins)
 #   outbox/<id>.sent     sent; records the app and the tag of this attempt
 #   outbox/<id>.md       result
+#   outbox/<id>/         text files the reply carried (see save_files)
 #   outbox/<id>.done     result complete (always written after the result)
 #   outbox/<id>.failed   the app could not do it; one line with the reason
 set -euo pipefail
@@ -318,8 +319,70 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   elif [ "$kind" = failed ]; then
     head -n 1 "$tmp.body" > "$OUT/$id.failed"
   else
-    mv "$tmp.body" "$OUT/$id.md"; : > "$OUT/$id.done"
+    mv "$tmp.body" "$OUT/$id.md"; save_files "$id" "$tag"; : > "$OUT/$id.done"
   fi
+}
+
+# save_files <id> <tag>: a reply may carry text files and name attachments (see docs/adapters.md, "Files"):
+#   [file:<name>] ... [end-file:<name>]   a text file's contents, saved to outbox/<id>/<name>
+#   [attachment:<name>]                   a file the app attached that cannot be read; listed only
+# Only names of this attempt (<stem>-<tag>.md or .csv) are saved, so an older attempt's or another request's
+# file never mixes in; other sections stay in the result as text. An existing file is never overwritten.
+# The sections leave the result, and a "Files" list goes at its end.
+save_files() {
+  local id=$1 tag=$2 d="$scratch/files" kind n name why dest list=""
+  grep -qE '\[(file|attachment):' "$OUT/$id.md" || return 0
+  rm -rf "$d"; mkdir "$d"
+  awk -v d="$d" -v tag="$tag" '
+    # a marker line, alone or as a table row (Markdown takes a line right under a table into the table)
+    function mark(s, k,   t) {
+      t = s; gsub(/^[ \t|]+|[ \t|]+$/, "", t)
+      if (index(t, "[" k ":") == 1 && substr(t, length(t)) == "]") return substr(t, length(k) + 3, length(t) - length(k) - 3)
+      return ""
+    }
+    function ours(nm,   e, suf) {
+      e = nm; sub(/^.*\./, "", e); suf = "-" tag "." e
+      return nm ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ && (e == "md" || e == "csv") && length(nm) > length(suf) && substr(nm, length(nm) - length(suf) + 1) == suf
+    }
+    function flush_rest(   i) { for (i = 1; i <= nb; i++) print buf[i] > (d "/rest"); nb = 0 }
+    {
+      if (open == "") {
+        if ((a = mark($0, "attachment")) != "") { print "attachment\t" a > (d "/list"); next }
+        if ((f = mark($0, "file")) != "") { open = f; nb = 0; buf[++nb] = $0; next }
+        print > (d "/rest"); next
+      }
+      buf[++nb] = $0
+      if (mark($0, "end-file") != open) next
+      if (!ours(open)) { print "ignored\t" open > (d "/list"); flush_rest(); open = ""; next }
+      # the contents: without blank lines around them, and without a code fence around all of them
+      first = 2; last = nb - 1
+      while (first <= last && buf[first] ~ /^[ \t]*$/) first++
+      while (last >= first && buf[last] ~ /^[ \t]*$/) last--
+      if (last > first && buf[first] ~ /^```/ && buf[last] ~ /^```[ \t]*$/) { first++; last-- }
+      n++; printf "" > (d "/" n)
+      for (i = first; i <= last; i++) print buf[i] > (d "/" n)
+      close(d "/" n)
+      print "file\t" open "\t" n > (d "/list"); nb = 0; open = ""
+    }
+    END { if (open != "") { print "unclosed\t" open > (d "/list"); flush_rest() } }' "$OUT/$id.md"
+  [ -f "$d/list" ] || return 0
+  mkdir -p "$OUT/$id"
+  while IFS=$'\t' read -r kind name n; do
+    case $kind in
+      file)
+        dest="$OUT/$id/$name"
+        if grep -qxF "saved $name" "$d/done" 2>/dev/null; then why="not saved: this reply has two files with this name"
+        elif ( set -C; cat "$d/$n" > "$dest" ) 2>/dev/null; then echo "saved $name" >> "$d/done"; why="saved: $dest ($(wc -c < "$dest" | tr -d ' ') bytes)"
+        else why="not saved: $dest already exists and was kept"; fi ;;
+      attachment) why="not received: $name was attached in the app; save it from the dedicated window" ;;
+      ignored) why="not saved: $name is not named <name>-$tag.md or <name>-$tag.csv, so it stays in the text above" ;;
+      unclosed) why="not saved: $name has no [end-file:$name] line, so it stays in the text above" ;;
+    esac
+    list="$list- $why"$'\n'
+  done < "$d/list"
+  sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}' "$d/rest" 2>/dev/null > "$d/body" || : > "$d/body"
+  { cat "$d/body"; printf '\n## Files\n\n%s' "$list"; } > "$OUT/$id.md.tmp" && mv "$OUT/$id.md.tmp" "$OUT/$id.md"
+  rmdir "$OUT/$id" 2>/dev/null || true
 }
 
 wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done marker without result, 7 reply unreadable
