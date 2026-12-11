@@ -15,9 +15,15 @@ hand-it-off: Hand tasks from your coding agent to personal agent apps (Claude Du
 git clone https://github.com/kangkyunghyun/hand-it-off ~/.hand-it-off && ~/.hand-it-off/install.sh
 ```
 
+명령은 `~/.local/bin`에 들어가는데, 이 폴더는 macOS 기본 PATH에 없습니다. 어느 폴더에서든 사용자와 에이전트가 `hand-it-off`를 실행할 수 있게 한 번 추가합니다.
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+```
+
 `hand-it-off` 명령을 `~/.local/bin`에 링크하고, 찾은 코딩 에이전트마다 그 에이전트의 스킬 폴더에 스킬을 링크합니다(아래 표). 심볼릭 링크만 만들고 이미 있는 것은 덮어쓰지 않습니다. 옵션은 `--claude-only`, `--codex-only`, `--gemini-only`, `--agy-only`, `--grok-only`, `--copilot-only`(함께 써도 됩니다), `--all`, `--dry-run`, `--no-bin`입니다. 업데이트는 `~/.hand-it-off/update.sh`(`--check`는 확인만), 제거는 `~/.hand-it-off/uninstall.sh`로 합니다. 같은 기능을 `hand-it-off install-skill`로도 씁니다.
 
-스킬만 다른 방법으로 설치할 수도 있습니다. 이때도 `hand-it-off` 명령은 필요하니 위 한 줄을 먼저 실행하거나 `bin/hand-it-off`를 PATH에 둡니다.
+스킬만 다른 방법으로 설치할 수도 있습니다. 이때도 `hand-it-off` 명령은 필요하니 위 줄들을 먼저 실행합니다.
 
 Claude Code 플러그인:
 
@@ -32,17 +38,10 @@ Claude Code 플러그인:
 npx skills add kangkyunghyun/hand-it-off -g -a claude-code -a codex
 ```
 
-Gemini CLI 확장:
+Gemini CLI 확장(Gemini CLI 문서에 따르면 무료 이용자와 Google One 이용자에게는 2026년 6월 18일부터 Antigravity CLI가 Gemini CLI를 대신합니다. [확장 문서 상단 안내](https://geminicli.com/docs/extensions/) 참고):
 
 ```bash
 gemini extensions install https://github.com/kangkyunghyun/hand-it-off
-```
-
-GitHub Copilot CLI 플러그인(같은 `.claude-plugin/marketplace.json`을 읽습니다):
-
-```bash
-copilot plugin marketplace add kangkyunghyun/hand-it-off
-copilot plugin install hand-it-off@hand-it-off
 ```
 
 스킬 기능이 없는 에이전트는 [docs/snippets/AGENTS.md](docs/snippets/AGENTS.md)를 `AGENTS.md`, `GEMINI.md` 같은 지침 파일에 붙여 넣습니다.
@@ -67,7 +66,7 @@ copilot plugin install hand-it-off@hand-it-off
 echo "Compare the free tiers of three public weather APIs. Table with limits and links." | hand-it-off ask --app duet
 ```
 
-답장은 화면에 나오고 `~/.local/share/hand-it-off/outbox/<id>.md`에 저장됩니다. 종료 코드는 0이 완료, 1이 앱이 할 수 없다고 답한 경우, 2가 오류(다음에 할 일을 함께 출력), 3이 시간 초과(`hand-it-off wait <id>`로 이어서 기다림), 4가 결과 없이 완료 표시만 있는 경우입니다. 전체 명령은 `hand-it-off help`로 봅니다.
+답장은 화면에 나오고 `~/.local/share/hand-it-off/outbox/<id>.md`에 저장됩니다. 종료 코드는 0이 완료, 1이 앱이 할 수 없다고 답한 경우, 2가 오류(다음에 할 일을 함께 출력), 3이 시간 초과(`hand-it-off wait <id>`로 이어서 기다림), 4가 결과 없이 완료 표시만 있는 경우, 5가 보냈는지 확실하지 않은 경우입니다. 5가 나오면 사용자에게 Duet 창을 확인받기 전에는 다시 보내지 않고, 그 뒤 `retry`에는 `--force`가 필요합니다. 전체 명령은 `hand-it-off help`로 봅니다.
 
 ## 지원 범위
 
@@ -82,7 +81,7 @@ macOS 전용입니다.
 | 코딩 에이전트 | Antigravity CLI(`agy`) | 지원 | `~/.gemini/config/skills` | [Antigravity skills](https://antigravity.google/docs/skills) | 이 맥에서 실행(`agy -p`) |
 | 코딩 에이전트 | Gemini CLI | 문서 확인 | `~/.gemini/skills` 또는 확장 | [skills](https://geminicli.com/docs/cli/skills/), [extensions](https://geminicli.com/docs/extensions/reference/) | 문서만 확인 |
 | 코딩 에이전트 | Grok Build | 문서 확인 | `~/.grok/skills` | [skills](https://docs.grok.com/build/features/skills-plugins-marketplaces) | 문서만 확인 |
-| 코딩 에이전트 | GitHub Copilot CLI | 문서 확인 | `~/.copilot/skills` 또는 플러그인 | [skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills), [plugins](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference) | 문서만 확인 |
+| 코딩 에이전트 | GitHub Copilot CLI | 예정(미확인) | `~/.copilot/skills`(`install.sh --copilot-only`) | [skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills) | 시험 맥에 Copilot CLI가 없어 시험하지 않음 |
 | 설치 도구 | skills CLI | 문서 확인 | `npx skills add` | [agents.md](https://github.com/vercel-labs/skills/blob/main/docs/agents.md) | 로컬 클론에서 임시 홈으로 설치 |
 
 스킬 폴더는 각 에이전트 문서와 [skills CLI 에이전트 표](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)를 따릅니다. `~/.codex/skills`는 Codex 문서에 없어서 쓰지 않습니다. Grok Build는 `~/.agents/skills`와 Claude Code 스킬도 읽으므로 둘 다 링크하면 스킬이 두 번 보일 수 있습니다.
@@ -91,13 +90,13 @@ macOS 전용입니다.
 <summary>권한과 보안</summary>
 
 - `hand-it-off`는 macOS 손쉬운 사용(`osascript`와 System Events)으로 대상 앱을 조작합니다. 실행하는 앱에 손쉬운 사용 권한이 필요하고, 그 앱 안에서 도는 다른 프로그램도 같은 일을 할 수 있게 됩니다. 믿는 앱에만 권한을 줍니다.
-- 앱의 전용 창에만 입력하고 그 창의 보내기 버튼만 누르며, 태그가 붙은 답장 하나만 읽습니다. 받는 사람이나 초안 표시가 있는 메일 버튼은 누르지 않고 승인 카드도 누르지 않습니다. 전용 창은 없을 때만 열고, 닫거나 메인 창을 바꾸지 않습니다.
+- 앱의 전용 창에만 입력하고 그 창의 보내기 버튼만 누르며, 태그가 붙은 답장 하나만 읽습니다. 받는 사람이나 초안 표시가 있는 메일 버튼은 누르지 않고 승인 카드도 누르지 않습니다. 전용 창은 없을 때만 열고, 닫거나 메인 창을 바꾸지 않습니다. 메인 창이 그 채널을 보여 주더라도 메인 창을 전용 창으로 쓰지 않고, 작성창에 보내기 버튼이 정확히 하나일 때만 누릅니다.
 - 보내기 직전마다 앱이 맨 앞에 있지 않은지와 입력창이 비었는지 보고, 누르기 직전에는 입력창 글이 넣은 글과 똑같은지 다시 봅니다. 누른 뒤에 무엇이든 잘못되면 보낸 것으로 기록하고 저절로 다시 보내지 않습니다. 이 저장소에 든 어댑터만 불러오고, 앱을 부르는 호출마다 제한 시간(`HAND_IT_OFF_OSA_TIMEOUT`, 기본 30초)이 있습니다.
 - Duet 같은 앱은 자기 커넥터로 사용자 이름으로 메일 보내기 같은 일을 할 수 있습니다. hand-it-off는 앱 안에서 하는 일을 제한하지 않습니다.
-- Claude Code는 명령마다 허용을 묻습니다. 묻지 않게 하려면 설정에 아래를 넣습니다.
+- Claude Code는 명령마다 허용을 묻습니다. 보내기, 기다리기, 확인은 묻지 않고 `update`, `install-skill`, `retry`는 계속 묻게 하려면 설정에 아래를 넣습니다.
 
   ```json
-  { "permissions": { "allow": ["Bash(hand-it-off *)"] } }
+  { "permissions": { "allow": ["Bash(hand-it-off ask *)", "Bash(hand-it-off post *)", "Bash(hand-it-off wait *)", "Bash(hand-it-off status *)", "Bash(hand-it-off check *)"] } }
   ```
 
 자세한 내용은 [SECURITY.md](SECURITY.md)에 있습니다.

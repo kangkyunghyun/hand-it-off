@@ -8,5 +8,11 @@ When the user asks to hand a task off to an agent app on this Mac (for example "
 
 1. Write the request as plain, self-contained text: the task, the scope, and the shape of the result. Send only what the user asked to hand off.
 2. Run `hand-it-off ask --app duet` with the request on standard input. It can take minutes; run it in the background if you can.
-3. Exit code 0: the result is printed and saved under `~/.local/share/hand-it-off/outbox/<id>.md`; summarize it with the path and keep source URLs. 1: the app could not do it; tell the user why. 2: follow the printed next step. 3: timeout; run `hand-it-off wait <id>` later.
+3. Exit codes:
+   - 0: the result is printed and saved under `~/.local/share/hand-it-off/outbox/<id>.md`; summarize it with the path and keep source URLs.
+   - 1: the app could not do it; tell the user why.
+   - 2: follow the printed next step.
+   - 3: timeout; run `hand-it-off wait <id>` later.
+   - 4: done marker without a result; run `hand-it-off retry <id>`, then `post <id>`.
+   - 5: the send may have gone out. Do not send again: ask the user to check the dedicated app window. Only if the user confirms nothing was sent, run `retry <id> --force`, then `post <id>`.
 4. Never type into the app yourself, and never use the user's main conversation in the app. Run `hand-it-off help` for all commands.

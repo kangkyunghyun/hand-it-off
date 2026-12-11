@@ -1,6 +1,8 @@
 {
   "name": "hand-it-off",
-  "owner": { "name": "kangkyunghyun", "url": "https://github.com/kangkyunghyun" },
+  "owner": {
+    "name": "kangkyunghyun"
+  },
   "metadata": {
     "description": "Unofficial. Hand tasks from your coding agent to personal agent apps on macOS (Claude Duet now, more later)."
   },
@@ -10,8 +12,15 @@
       "source": "./",
       "description": "Hand a task to an agent app on this Mac (Claude Duet now) and bring back its reply. Unofficial; not affiliated with Anthropic or Meta. macOS only.",
       "strict": false,
-      "keywords": ["delegation", "macos", "agent-apps", "claude-duet"],
-      "skills": ["./skills/hand-it-off"]
+      "keywords": [
+        "delegation",
+        "macos",
+        "agent-apps",
+        "claude-duet"
+      ],
+      "skills": [
+        "./skills/hand-it-off"
+      ]
     }
   ]
 }

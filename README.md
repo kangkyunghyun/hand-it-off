@@ -15,9 +15,15 @@ You ask your coding agent to "hand this off to Duet". The agent runs `hand-it-of
 git clone https://github.com/kangkyunghyun/hand-it-off ~/.hand-it-off && ~/.hand-it-off/install.sh
 ```
 
+The command goes into `~/.local/bin`, which is not on the default macOS PATH. Add it once, so that you and your agents can run `hand-it-off` from any folder:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+```
+
 This links `hand-it-off` into `~/.local/bin` and the skill into the skill folder of each coding agent it finds (table below). It only creates symlinks and never overwrites anything already there. Options: `--claude-only`, `--codex-only`, `--gemini-only`, `--agy-only`, `--grok-only`, `--copilot-only` (combinable), `--all`, `--dry-run`, `--no-bin`. Update with `~/.hand-it-off/update.sh` (`--check` to only look), remove with `~/.hand-it-off/uninstall.sh`. The same logic is `hand-it-off install-skill`.
 
-Other ways to install the skill (the `hand-it-off` command is still needed, so run the line above first or put `bin/hand-it-off` on your PATH):
+Other ways to install the skill (the `hand-it-off` command is still needed, so run the lines above first):
 
 Claude Code plugin:
 
@@ -32,17 +38,10 @@ Claude Code plugin:
 npx skills add kangkyunghyun/hand-it-off -g -a claude-code -a codex
 ```
 
-Gemini CLI extension:
+Gemini CLI extension (Gemini CLI's docs say that for unpaid and Google One users it was replaced by Antigravity CLI on June 18, 2026; see [the banner on its extensions page](https://geminicli.com/docs/extensions/)):
 
 ```bash
 gemini extensions install https://github.com/kangkyunghyun/hand-it-off
-```
-
-GitHub Copilot CLI plugin (reads the same `.claude-plugin/marketplace.json`):
-
-```bash
-copilot plugin marketplace add kangkyunghyun/hand-it-off
-copilot plugin install hand-it-off@hand-it-off
 ```
 
 Agents without skills: paste [docs/snippets/AGENTS.md](docs/snippets/AGENTS.md) into your `AGENTS.md`, `GEMINI.md`, or other instruction file.
@@ -67,7 +66,7 @@ Ask your agent: "Hand this off to Duet: compare the free tiers of three public w
 echo "Compare the free tiers of three public weather APIs. Table with limits and links." | hand-it-off ask --app duet
 ```
 
-The reply is printed and saved to `~/.local/share/hand-it-off/outbox/<id>.md`. Exit codes: 0 done, 1 the app said it could not do it, 2 error (the message says what to do next), 3 timeout (`hand-it-off wait <id>` continues), 4 done marker without a result. `hand-it-off help` lists every command.
+The reply is printed and saved to `~/.local/share/hand-it-off/outbox/<id>.md`. Exit codes: 0 done, 1 the app said it could not do it, 2 error (the message says what to do next), 3 timeout (`hand-it-off wait <id>` continues), 4 done marker without a result, 5 the send may have gone out (ask the user to check the Duet window before sending again; `retry` then needs `--force`). `hand-it-off help` lists every command.
 
 ## Support
 
@@ -82,7 +81,7 @@ macOS only.
 | Coding agent | Antigravity CLI (`agy`) | supported | `~/.gemini/config/skills` | [Antigravity skills](https://antigravity.google/docs/skills) | Ran on this Mac (`agy -p`) |
 | Coding agent | Gemini CLI | documented | `~/.gemini/skills`, or the extension | [skills](https://geminicli.com/docs/cli/skills/), [extensions](https://geminicli.com/docs/extensions/reference/) | Docs only |
 | Coding agent | Grok Build | documented | `~/.grok/skills` | [skills](https://docs.grok.com/build/features/skills-plugins-marketplaces) | Docs only |
-| Coding agent | GitHub Copilot CLI | documented | `~/.copilot/skills`, or the plugin | [skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills), [plugins](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference) | Docs only |
+| Coding agent | GitHub Copilot CLI | planned (unverified) | `~/.copilot/skills` (`install.sh --copilot-only`) | [skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills) | Not tested: Copilot CLI is not installed on the test Mac |
 | Installer | skills CLI | documented | `npx skills add` | [agents.md](https://github.com/vercel-labs/skills/blob/main/docs/agents.md) | Installed from a local clone into a temporary home |
 
 Skill folders follow each agent's docs and the [skills CLI agent table](https://github.com/vercel-labs/skills/blob/main/docs/agents.md). `~/.codex/skills` is not in Codex's docs, so it is not used. Grok Build also reads `~/.agents/skills` and Claude Code skills, so it may see the skill twice if you link both.
@@ -91,13 +90,13 @@ Skill folders follow each agent's docs and the [skills CLI agent table](https://
 <summary>Permissions and security</summary>
 
 - `hand-it-off` drives the target app through macOS Accessibility (`osascript` and System Events). The app that runs it needs Accessibility permission, and any program running in that app can then do the same. Grant it only to apps you trust.
-- It types only into the app's dedicated window, presses only that window's send button, and reads only the one tagged reply. It refuses buttons marked as an email recipient or draft and never clicks approval cards. It opens the dedicated window only when it is missing, never closes it, and never changes the main window.
+- It types only into the app's dedicated window, presses only that window's send button, and reads only the one tagged reply. It refuses buttons marked as an email recipient or draft and never clicks approval cards. It opens the dedicated window only when it is missing, never closes it, and never changes the main window. Duet's main window is never taken as the dedicated window, even when it shows that channel, and the send button is pressed only when exactly one is in the composer.
 - Right before every send it checks that the app is not frontmost and its input box is empty, and right before pressing it checks that the input holds exactly the typed text. If anything goes wrong after pressing, the request counts as sent and is never resent automatically. Only adapters bundled in this repository are loaded, and every call into the app has a time limit (`HAND_IT_OFF_OSA_TIMEOUT`, default 30 s).
 - An app like Duet can act in your name through its own connectors (for example, email). hand-it-off does not limit what the app does.
-- Claude Code asks before each command. To allow it without asking, add this to your settings:
+- Claude Code asks before each command. To let it send, wait, and check without asking, while still asking for `update`, `install-skill`, and `retry`, add this to your settings:
 
   ```json
-  { "permissions": { "allow": ["Bash(hand-it-off *)"] } }
+  { "permissions": { "allow": ["Bash(hand-it-off ask *)", "Bash(hand-it-off post *)", "Bash(hand-it-off wait *)", "Bash(hand-it-off status *)", "Bash(hand-it-off check *)"] } }
   ```
 
 See [SECURITY.md](SECURITY.md).

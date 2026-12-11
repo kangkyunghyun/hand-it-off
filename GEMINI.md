@@ -8,5 +8,11 @@ When the user asks to hand something off (for example "ask Duet", "hand this to 
 
 1. Write a plain, self-contained request: the task, the scope, the shape of the result. Send only what the user asked to hand off.
 2. Run `hand-it-off ask --app duet` with the request on standard input.
-3. Exit 0: summarize the printed result with its file path and keep source URLs. 1: the app could not do it. 2: follow the printed next step. 3: run `hand-it-off wait <id>` later.
+3. Exit codes (the table in SKILL.md is the reference):
+   - 0: summarize the printed result with its file path and keep source URLs.
+   - 1: the app could not do it; tell the user why.
+   - 2: follow the printed next step.
+   - 3: timeout; run `hand-it-off wait <id>` later.
+   - 4: done marker without a result; run `hand-it-off retry <id>`, then `post <id>`.
+   - 5: the send may have gone out. Do not send again: ask the user to check the dedicated app window. Only if the user confirms nothing was sent, run `retry <id> --force`, then `post <id>`.
 4. Never type into the app yourself and never use the user's main conversation in the app.

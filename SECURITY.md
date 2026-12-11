@@ -7,7 +7,8 @@
 - It loads only the adapters bundled in this repository (`adapters/<app>/`), never one from PATH, a setting, or a user folder. Before every send it checks that the app is not frontmost and its input box is empty; anything that goes wrong after send is pressed counts as sent and is never resent automatically. Every call into the app has a time limit.
 - It does not limit what the target app does. An app such as Claude Duet can act in your name through its own connectors (for example, sending email). Hand off only what you would ask that app yourself.
 - Requests and replies are stored as plain text under `~/.local/share/hand-it-off` (or `HAND_IT_OFF_WORKDIR`). Do not hand off secrets.
-- The config file `~/.config/hand-it-off/config` is read as `KEY=VALUE` lines and never executed.
+- The config file `~/.config/hand-it-off/config` is read as `KEY=VALUE` lines and never executed. It cannot choose what program runs as `osascript` (`HAND_IT_OFF_OSASCRIPT` is read from the environment only, for tests).
+- If a send may have gone out but could not be confirmed, the command exits with code 5 and refuses `retry` without `--force`, so an agent does not send the same request twice without the user checking first.
 - No network access of its own and no telemetry. `update` runs `git fetch` and `git pull --ff-only` in the checkout.
 
 ## Reporting a vulnerability

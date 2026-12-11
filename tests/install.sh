@@ -11,11 +11,22 @@ n=0; ok() { n=$((n + 1)); }
 agent() { printf '#!/bin/sh\n' > "$HOME/fakebin/$1"; chmod +x "$HOME/fakebin/$1"; }
 skill="$repo/skills/hand-it-off"
 
+# an empty, blank, relative, or root --bin is refused before anything is linked (run from an empty folder,
+# so a relative path would show up there)
+mkdir "$HOME/cwd"
+for b in "" "   " "rel/dir" "/"; do
+  set +e; out=$(cd "$HOME/cwd" && "$repo/install.sh" --claude-only --bin "$b" 2>&1); c=$?; set -e
+  [ "$c" = 2 ] && grep -q -- '--bin' <<<"$out" || fail "--bin '$b' accepted: $c $out"
+done
+set +e; (cd "$HOME/cwd" && "$repo/install.sh" --claude-only --bin= >/dev/null 2>&1); c=$?; set -e; [ "$c" = 2 ] || fail "--bin= accepted"
+[ -z "$(ls -A "$HOME/cwd")" ] && [ ! -e "$HOME/.claude" ] || fail "a refused --bin still linked something"; ok
+rmdir "$HOME/cwd"
+
 # dry run writes nothing
 out=$("$repo/install.sh" --all --dry-run); [ ! -e "$HOME/.claude" ] && [ ! -e "$HOME/.local" ] && grep -q 'would link' <<<"$out" || fail "dry run wrote files"; ok
 # no agents found: only the command is linked, and the user is told how to choose
 out=$("$repo/install.sh" 2>&1); [ -L "$HOME/.local/bin/hand-it-off" ] && [ ! -e "$HOME/.claude" ] && grep -q 'no agents found' <<<"$out" || fail "no agents: $out"; ok
-grep -q 'not on PATH' <<<"$out" || fail "PATH note"; ok
+grep -q 'not on PATH' <<<"$out" && grep -qF "echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zshrc" <<<"$out" || fail "PATH note: $out"; ok
 # the command works through its link
 grep -q '^  duet: ' <<<"$("$HOME/.local/bin/hand-it-off" help)" || fail "command through link"; ok
 [ "$("$HOME/.local/bin/hand-it-off" version)" = "hand-it-off $(cat "$repo/VERSION")" ] || fail "version"; ok

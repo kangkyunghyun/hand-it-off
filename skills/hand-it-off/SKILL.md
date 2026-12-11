@@ -11,7 +11,7 @@ macOS only.
 
 ## Find the command
 
-Use `hand-it-off` if it is on PATH (`command -v hand-it-off`). Otherwise use `bin/hand-it-off` two folders above this SKILL.md (this works when the skill was installed from a clone or as a plugin). If neither exists, tell the user to install it: https://github.com/kangkyunghyun/hand-it-off#install.
+Use `hand-it-off` if it is on PATH (`command -v hand-it-off`). Otherwise try `~/.hand-it-off/bin/hand-it-off` (the README's install folder). Otherwise find this skill folder's real location first, because skill folders are often symlinks: `cd -P <this skill folder> && pwd`. Then use `bin/hand-it-off` two folders above that real location (this works for a clone and for a Claude Code plugin). If none exists, tell the user to install it: https://github.com/kangkyunghyun/hand-it-off#install.
 
 | App | `--app` | Status |
 |---|---|---|

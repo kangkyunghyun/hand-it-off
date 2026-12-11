@@ -35,5 +35,12 @@ need("version" not in e and "version" not in m.get("metadata", {}), "keep the ve
 need(g.get("version") == version, "gemini-extension.json version %s != VERSION %s" % (g.get("version"), version))
 need((root / g.get("contextFileName", "GEMINI.md")).exists(), "gemini context file is missing")
 need(re.search(r"^## " + re.escape(version) + r"\b", (root / "CHANGELOG.md").read_text(), re.M), "CHANGELOG.md has no section for " + version)
+# exit codes: GEMINI.md and the AGENTS.md snippet list exactly the codes in SKILL.md's table
+codes = sorted(set(re.findall(r"^\| (\d) \|", text, re.M)))
+need(codes, "SKILL.md has no exit code table")
+for doc in ("GEMINI.md", "docs/snippets/AGENTS.md"):
+    listed = sorted(set(re.findall(r"^\s*- (\d): ", (root / doc).read_text(), re.M)))
+    need(listed == codes, "%s lists exit codes %s, SKILL.md has %s" % (doc, listed, codes))
+need("--force" in (root / "GEMINI.md").read_text() and "--force" in (root / "docs/snippets/AGENTS.md").read_text(), "exit 5 guidance (retry --force only after the user checked) missing")
 print("manifests: SKILL.md, marketplace, extension, and CHANGELOG agree on %s %s" % (name, version))
 PY

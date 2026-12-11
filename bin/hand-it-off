@@ -330,6 +330,14 @@ install_skill() {
     esac
     shift
   done
+  # check --bin before anything is linked: an empty, blank, or relative folder would put the link somewhere
+  # unexpected (for example /hand-it-off)
+  if [ "$nobin" = 0 ]; then
+    case $bin in
+      /*) [ "$bin" != / ] || die "--bin / is not allowed; give a folder such as $HOME/.local/bin" ;;
+      *) die "--bin needs an absolute folder such as $HOME/.local/bin (got '${bin}')" ;;
+    esac
+  fi
   ln_one() { # ln_one <source> <destination>
     s=$1; d=$2
     if [ "$un" = 1 ]; then
@@ -360,7 +368,14 @@ install_skill() {
   if [ "$nobin" = 0 ]; then
     echo "# command"
     ln_one "$ROOT/bin/$NAME" "$bin/$NAME"
-    if [ "$un" = 0 ]; then case ":$PATH:" in *":$bin:"*) ;; *) echo "note: $bin is not on PATH; add it to your shell profile" ;; esac; fi
+    if [ "$un" = 0 ]; then
+      case ":$PATH:" in
+        *":$bin:"*) ;;
+        *) echo "note: $bin is not on PATH (it is not by default on macOS). Add it once, then open a new terminal:"
+           # shellcheck disable=SC2016  # printed for the user to paste, so $PATH stays literal
+           printf '  echo '"'"'export PATH="%s:$PATH"'"'"' >> ~/.zshrc\n' "${bin/#$HOME/\$HOME}" ;;
+      esac
+    fi
   fi
   [ "$un" = 1 ] || echo "next: $NAME init && $NAME open --app duet && $NAME check --app duet"
   return $st
