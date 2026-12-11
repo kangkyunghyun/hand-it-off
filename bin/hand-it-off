@@ -17,6 +17,8 @@
 #   outbox/<id>.sent     sent; records the app and the tag of this attempt
 #   outbox/<id>.md       result
 #   outbox/<id>/         text files the reply carried (see save_files)
+#   outbox/<id>.read     how the result was read: the adapter's fields (for Duet, the messages joined), and its size;
+#                        after a read that failed, the error and the adapter's fields
 #   outbox/<id>.done     result complete (always written after the result)
 #   outbox/<id>.failed   the app could not do it; one line with the reason
 set -euo pipefail
@@ -280,31 +282,62 @@ read_fail() {
   exit 7
 }
 
+# MARK_AWK: the one awk function that tells a marker line, used by the core's marker check and by save_files alike.
+# mark(<line>, <kind>) is what follows "[<kind>:" up to the closing "]" if the line, without spaces, tabs, and table
+# pipes around it, is exactly such a marker (a line written right under a Markdown table becomes a table row, and
+# a line may be indented or sit inside a code fence); otherwise "".
+MARK_AWK='
+function mark(s, k,   t) {
+  t = s; gsub(/^[ \t|]+|[ \t|]+$/, "", t)
+  if (index(t, "[" k ":") == 1 && substr(t, length(t)) == "]") return substr(t, length(k) + 3, length(t) - length(k) - 3)
+  return ""
+}'
+
 last_read=""
 read_reply() { # read the reply once; 0 when a result or failure was saved, 1 when still waiting
   local id=$1 tag r head body tmp
   tag=$(sent_field "$id" tag); [ -n "$tag" ] || tag=$id
   r=$(adapter read "$tag")
-  head=${r%%$'\n'*}; last_read=$head
-  case $head in
+  # the first line may carry tab-separated key=value fields about the read after its result code
+  head=${r%%$'\n'*}; local rc=${head%%$'\t'*}; last_read=$rc
+  case $rc in
     reply) ;;
     waiting|waiting:*|partial) return 1 ;;
-    *) local m; m=$(adapter explain "$head" read | head -n 1); read_fail "$id" "${m:-the $APP adapter returned $head}" ;;
+    *)
+      # what the adapter said about the failed read (for Duet, whether the window went back to the bottom)
+      [ "$head" = "$rc" ] || { echo "error=${rc#error:}"; printf '%s\n' "${head#"$rc"}" | tr '\t' '\n' | sed '/^$/d'; } > "$OUT/$id.read"
+      local m; m=$(adapter explain "$rc" read | head -n 1); read_fail "$id" "${m:-the $APP adapter returned $rc}" ;;
   esac
   # The core checks the markers again instead of trusting the adapter: the first non-blank line is exactly
-  # this attempt's start marker, the last non-blank line is exactly its end marker, and no marker of this tag
-  # stands on any other line. Bullets ("<tab>•<tab>") become Markdown list items; trailing spaces go.
+  # this attempt's start marker, the last non-blank line is exactly its end marker, no marker of this tag stands on
+  # any other line, and no marker of another tag stands on a line of its own. Bullets ("<tab>•<tab>") become Markdown list items; trailing spaces go.
   tmp="$scratch/reply"
-  printf '%s\n' "${r#reply}" | sed -E $'s/^\t•\t/- /; s/^\t([0-9]+\\.)\t/\\1 /; s/[[:space:]]+$//' > "$tmp"
+  printf '%s\n' "${r#"$head"}" | sed -E $'s/^\t•\t/- /; s/^\t([0-9]+\\.)\t/\\1 /; s/[[:space:]]+$//' > "$tmp"
   local verdict
-  verdict=$(awk -v ok="[result:$tag]" -v bad="[failed:$tag]" -v end="[end:$tag]" '
+  # A marker line (as save_files tells one: MARK_AWK) of another tag or attempt ([result:], [failed:], [end:]), or a
+  # file section line whose name is not this attempt's (<stem>-<tag>.<ext>), means the reply was mixed with another
+  # one: nothing is saved. A marker line of this tag between the first and the last line is one too many.
+  verdict=$(awk -v tag="$tag" -v ok="[result:$tag]" -v bad="[failed:$tag]" -v end="[end:$tag]" "$MARK_AWK"'
     { t = $0; sub(/^[ \t]+/, "", t); line[NR] = t }
     END {
       first = 0; last = 0
       for (i = 1; i <= NR; i++) if (line[i] != "") { if (!first) first = i; last = i }
       if (!first || (line[first] != ok && line[first] != bad)) { print "bad-start"; exit }
       if (last == first || line[last] != end) { print "bad-end"; exit }
-      for (i = first + 1; i < last; i++) if (line[i] == ok || line[i] == bad || line[i] == end) { print "extra-marker"; exit }
+      for (i = first + 1; i < last; i++) {
+        t = line[i]
+        if (t == ok || t == bad || t == end) { print "extra-marker"; exit }
+        for (j = 1; j <= 3; j++) {
+          m = mark(t, j == 1 ? "result" : j == 2 ? "failed" : "end")
+          if (m != "") { print (m == tag ? "extra-marker" : "foreign-marker"); exit }
+        }
+        for (j = 1; j <= 2; j++) {
+          n = mark(t, j == 1 ? "file" : "end-file")
+          if (n == "") continue
+          sub(/;base64$/, "", n); sub(/\.[^.]*$/, "", n)
+          if (length(n) <= length(tag) || substr(n, length(n) - length(tag)) != "-" tag) { print "foreign-marker"; exit }
+        }
+      }
       print (line[first] == ok ? "done" : "failed"), first, last
     }' "$tmp")
   case $verdict in
@@ -321,6 +354,9 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   elif [ "$kind" = failed ]; then
     head -n 1 "$tmp.body" > "$OUT/$id.failed"
   else
+    # outbox/<id>.read: what the adapter said about the read, and the size of the result (characters without line breaks)
+    { printf '%s\n' "${head#reply}" | tr '\t' '\n' | sed '/^$/d'
+      echo "chars=$(perl -CSD -0777 -ne 's/\n//g; print length' "$tmp.body")"; echo "lines=$(wc -l < "$tmp.body" | tr -d ' ')"; } > "$OUT/$id.read"
     mv "$tmp.body" "$OUT/$id.md"; save_files "$id" "$tag"; : > "$OUT/$id.done"
   fi
 }
@@ -330,7 +366,8 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
 #   [file:<name>;base64] ... [end-file:<name>;base64]   a small .svg, .png, .jpg, or .jpeg image as base64
 #   [attachment:<name>]                                 a file the app attached that cannot be read; listed only
 # Only names of this attempt (<stem>-<tag>.<ext>) are saved, to outbox/<id>/<name>, so an older attempt's or another
-# request's file never mixes in; other sections stay in the result as text. An existing file is never overwritten.
+# request's file never mixes in (read_reply already refuses a reply with such a section line); other sections stay in
+# the result as text. An existing file is never overwritten.
 # A base64 image must be valid base64, at most MAX_IMAGE_BYTES once decoded (a longer section is dropped while it is
 # read, never held whole), and start like its type (PNG or JPEG signature, or an <svg or <?xml tag).
 # The sections leave the result, and a "Files" list goes at its end.
@@ -367,13 +404,7 @@ save_files() {
   rm -rf "$d"; mkdir "$d"
   # the longest base64 text a MAX_IMAGE_BYTES file can have (4 characters per started group of 3 bytes), plus 4
   local groups=$(( (MAX_IMAGE_BYTES + 2) / 3 ))
-  awk -v d="$d" -v tag="$tag" -v maxenc=$(( groups * 4 + 4 )) '
-    # a marker line, alone or as a table row (Markdown takes a line right under a table into the table)
-    function mark(s, k,   t) {
-      t = s; gsub(/^[ \t|]+|[ \t|]+$/, "", t)
-      if (index(t, "[" k ":") == 1 && substr(t, length(t)) == "]") return substr(t, length(k) + 3, length(t) - length(k) - 3)
-      return ""
-    }
+  awk -v d="$d" -v tag="$tag" -v maxenc=$(( groups * 4 + 4 )) "$MARK_AWK"'
     # kind(<name>): "file" for <stem>-<tag>.md/.csv/.svg, "base64" for <stem>-<tag>.svg/.png/.jpg/.jpeg;base64, else ""
     function kind(nm,   k, e, suf) {
       k = "file"

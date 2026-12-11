@@ -77,7 +77,7 @@ Details and a Claude Code allow list: [SECURITY.md](SECURITY.md).
 
 - macOS only.
 - Duet was tested with Korean UI only; English UI is untested.
-- Long replies, and replies with code blocks (Duet splits them into several messages), cannot be received. Ask for shorter replies without code blocks.
+- To read a reply longer than the window, hand-it-off scrolls the dedicated window's message list (never the main window) and leaves it scrolled to the bottom.
 
 More: [docs/limitations.md](docs/limitations.md).
 

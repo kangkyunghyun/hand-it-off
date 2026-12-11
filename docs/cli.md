@@ -16,7 +16,7 @@ hand-it-off update [--check]               fast-forward the checkout
 hand-it-off version
 ```
 
-Every command takes `--app <app>` (default `HAND_IT_OFF_APP`, else `duet`). `wait` uses the app the id was sent to. Replies are saved to `~/.local/share/hand-it-off/outbox/<id>.md`.
+Every command takes `--app <app>` (default `HAND_IT_OFF_APP`, else `duet`). `wait` uses the app the id was sent to. Replies are saved to `~/.local/share/hand-it-off/outbox/<id>.md`, and `outbox/<id>.read` records how the reply was read (for Duet, how many messages were joined and their headers, the scroll steps, and whether the window went back to the bottom) and its size, or, after a read that failed, the error with the same fields.
 
 ## Files
 

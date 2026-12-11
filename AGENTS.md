@@ -25,4 +25,5 @@ Rules for coding agents (and people) changing hand-it-off.
 shellcheck bin/hand-it-off install.sh uninstall.sh update.sh adapters/*/adapter.sh tests/*.sh
 for t in tests/*.sh; do bash "$t"; done
 for f in adapters/*/*.applescript; do osacompile -o /tmp/x.scpt "$f"; done   # macOS only
+for f in adapters/*/*.js; do osacompile -l JavaScript -o /tmp/x.scpt "$f"; done   # macOS only
 ```

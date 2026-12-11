@@ -1,19 +1,28 @@
 -- Read one tagged Claude reply from the dedicated Duet channel window. Never clicks, types, or scrolls.
--- Usage: osascript read.applescript <tag> <app bundle id> <channel name>
+-- Usage: osascript read.applescript <tag> <app bundle id> <channel name> [records file]
+-- Reads only a reply that is on screen from start to end; otherwise it answers error:start-not-visible or
+-- error:off-screen, and the adapter has collect.js scroll the window and save the records it saw into a file, which
+-- this script then reads (with the fourth argument, without touching Duet).
 -- The reply's first line must be exactly [result:<tag>] (or [failed:<tag>]) and its last line exactly [end:<tag>].
 -- Children of the message list (identifier chat-collection-view) are not in time order, so they are sorted
--- by screen position first. Reading starts at a non-user element whose first line is the start marker and stays
--- inside that one Duet message. User bubbles (identifier aibo-user-bubble) never count as a start, because
--- the request itself contains the marker text.
+-- by screen position first. Reading starts at a non-user element whose first line is the start marker. User bubbles
+-- (identifier aibo-user-bubble) never count as a start, because the request itself contains the marker text.
 -- A Duet message starts with an element whose description (or value) begins with "Claude, " followed by the
--- time and position; the following paragraphs of the same message have no description. If another message,
--- a user bubble, another tag, or an unknown container appears before the end marker, nothing is returned.
+-- time and position; the following paragraphs of the same message have no description. Duet splits one reply into
+-- several messages (each code block is a message of its own, starting with an element that holds only the header),
+-- so Claude messages after the start are joined in order until the end marker, but only the next message of the
+-- channel each time (the header's "N개 중 M번째": same N, M one higher). If a user bubble, a message out of that
+-- order or with a header that cannot be read, a marker of another tag or attempt on any line, or an unknown
+-- container appears before the end marker, nothing is returned.
+-- A code block is a scroll area around a text area; it comes back inside a code fence, with the language label Duet
+-- shows between its copy button and the code.
 -- The end marker counts only as the last line of an element (or as the last row of a table, where Markdown puts a
--- line written right under a table, or as Duet's next message when that message is the end marker and nothing else),
--- and only if nothing but buttons and UI labels follows it inside the same message.
+-- line written right under a table), and only if nothing but buttons, UI labels, and a date line follows it inside
+-- the same message.
 -- Buttons (copy, email draft send, and so on) are never read. Table headers and UI labels are filtered.
--- Output: waiting | partial | error:<reason> | "reply", a newline, then the raw reply from the start marker
--- line to the end marker line. The core checks the markers again and strips them.
+-- Output: waiting | partial | error:<reason> | "reply" (with tab-separated fields: messages=<n> and one
+-- message=<header> per message joined), a newline, then the raw reply from the start marker line to the end marker
+-- line. The core checks the markers again and strips them.
 
 on findId(el, target, depth)
 	if depth > 14 then return missing value
@@ -248,6 +257,12 @@ on isMarker(v)
 	return l starts with "[result:" or l starts with "[failed:" or l starts with "[end:"
 end isMarker
 
+-- isMarkerLine: the line is a marker of any tag: [result:...], [failed:...] or [end:...] and nothing else
+on isMarkerLine(v)
+	set l to my trimmed(v)
+	return my isMarker(l) and l ends with "]" and l does not contain " "
+end isMarkerLine
+
 -- isEndRow: a table row whose cells are the end marker and nothing else ("| [end:<tag>] |  |")
 on isEndRow(row_, endMark)
 	set AppleScript's text item delimiters to "|"
@@ -271,6 +286,88 @@ end hasText
 on isMessageStart(rec)
 	return (desc of rec) starts with "Claude, " or (val of rec) starts with "Claude, " or (ident of rec) is "aibo-user-bubble"
 end isMessageStart
+
+-- blankLine: the text so far, ending with one empty line (to separate a block from what comes before it)
+on blankLine(b)
+	repeat while b ends with linefeed
+		if (count of b) is 1 then return ""
+		set b to text 1 thru -2 of b
+	end repeat
+	if b is "" then return ""
+	return b & linefeed & linefeed
+end blankLine
+
+-- header: the message header Duet puts on the first element of a message ("Claude, 22:23, 27 of 31")
+on header(rec)
+	if (desc of rec) starts with "Claude, " then return desc of rec
+	return my firstLine(val of rec)
+end header
+
+-- place: where a message stands in the channel, from its header's last part: {total, index} from "58개 중 51번째"
+-- (seen live) or "51 of 58" (English UI, not seen live). missing value if it cannot be read.
+on place(h)
+	set AppleScript's text item delimiters to ", "
+	set ps to text items of h
+	set AppleScript's text item delimiters to ""
+	if (count of ps) < 3 then return missing value
+	set t to my trimmed(item -1 of ps)
+	try
+		if t ends with "번째" and t contains "개 중 " then
+			set AppleScript's text item delimiters to "개 중 "
+			set ab to text items of (text 1 thru -3 of t)
+			set AppleScript's text item delimiters to ""
+			if (count of ab) is not 2 then return missing value
+			return {my whole(item 1 of ab), my whole(item 2 of ab)}
+		end if
+		if t contains " of " then
+			set AppleScript's text item delimiters to " of "
+			set ab to text items of t
+			set AppleScript's text item delimiters to ""
+			if (count of ab) is not 2 then return missing value
+			return {my whole(item 2 of ab), my whole(item 1 of ab)}
+		end if
+	on error
+		set AppleScript's text item delimiters to ""
+	end try
+	return missing value
+end place
+
+-- whole: a positive whole number written in digits only; an error otherwise
+on whole(t)
+	if t is "" then error "not a number"
+	repeat with c in characters of t
+		if (contents of c) is not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"} then error "not a number"
+	end repeat
+	return t as integer
+end whole
+
+-- strayMarker: the text holds a marker line that is not where this reply allows one: the start marker as the first
+-- line of the start element, or this tag's end marker as the last line. Another tag's or another attempt's marker
+-- on any line is a boundary.
+on strayMarker(v, isStart, endMark)
+	set ls to paragraphs of v
+	set lastAt to 0
+	repeat with i from 1 to count of ls
+		if my trimmed(item i of ls) is not "" then set lastAt to i
+	end repeat
+	repeat with i from 1 to count of ls
+		set l to my trimmed(item i of ls)
+		if my isMarkerLine(l) then
+			if not ((isStart and i is 1) or (l is endMark and i is lastAt)) then return true
+		end if
+	end repeat
+	return false
+end strayMarker
+
+-- isCodeLabel: element j is the language label of a code block: plain text right after a copy-code button and
+-- right before the code
+on isCodeLabel(recs, j)
+	if j < 2 or j >= (count of recs) then return false
+	set rec to item j of recs
+	if (role of rec) is not "AXStaticText" or (role of item (j + 1) of recs) is not "AXCodeBlock" then return false
+	set b to item (j - 1) of recs
+	return (role of b) is "AXButton" and ((desc of b) is in {"코드 복사", "Copy code"} or (title of b) is in {"코드 복사", "Copy code"})
+end isCodeLabel
 
 -- replyFrom: the reply for this tag from the message-list records in screen order. Looks at the records only,
 -- never at the app, so tests can call it with made-up records.
@@ -304,28 +401,50 @@ on replyFrom(recs, tag)
 
 	set body to ""
 	set endAt to 0
+	-- Duet splits one reply into several messages (each code block becomes a message of its own, and the end marker
+	-- sometimes comes alone after a table). Claude messages that follow the start are joined in order until the end
+	-- marker; a user message or any other marker between them is an error. The headers of the joined messages are
+	-- passed on for the record.
+	set parts to tab & "message=" & my header(item startAt of recs)
+	set nMsg to 1
+	set at_ to my place(my header(item startAt of recs))
 	repeat with j from startAt to n
 		set rec to item j of recs
 		set r to role of rec
 		set v to val of rec
+		set skip to false
 		if j > startAt then
 			if my isMessageStart(rec) then
 				if (ident of rec) is "aibo-user-bubble" then return "error:reply-boundary"
-				-- Duet sometimes sends the end marker line alone as its next message (seen after a table). Only a
-				-- message whose text is exactly the end marker closes the reply; anything else is a split.
-				if r is "AXStaticText" and my trimmed(v) is endMark then
-					set body to body & endMark & linefeed
-					set endAt to j
-					exit repeat
-				end if
-				return "error:reply-split"
+				-- join only the next message of the same channel list: same total, index one higher. A header that
+				-- cannot be read, or a gap (a message in between that is not in the list), is a boundary.
+				set nextAt to my place(my header(rec))
+				if at_ is missing value or nextAt is missing value then return "error:reply-boundary"
+				if item 1 of nextAt is not item 1 of at_ or item 2 of nextAt is not (item 2 of at_) + 1 then return "error:reply-boundary"
+				set at_ to nextAt
+				set nMsg to nMsg + 1
+				set parts to parts & tab & "message=" & my header(rec)
+				set body to my blankLine(body)
+				-- a message that opens with a code block starts with an element holding only the header
+				if v starts with "Claude, " and not ((desc of rec) starts with "Claude, ") then set skip to true
 			end if
-			if r is "AXStaticText" and my isMarker(v) and (my lastLine(v)) is not endMark then return "error:reply-boundary"
 		end if
-		if r is "AXButton" then
+		if r is "AXStaticText" and not skip and my strayMarker(v, j is startAt, endMark) then return "error:reply-boundary"
+		if skip or r is "AXButton" then
 			-- buttons are never read
+		else if r is "AXStaticText" and my isCodeLabel(recs, j) then
+			-- the language label above a code block goes on its opening fence
+		else if r is "AXCodeBlock" then
+			set lang to ""
+			if j > 1 and my isCodeLabel(recs, j - 1) then set lang to my trimmed(val of item (j - 1) of recs)
+			set t to tbl of rec
+			-- the template asks for no markers inside code blocks; one there is never taken as a boundary
+			repeat with l in paragraphs of t
+				if my isMarkerLine(contents of l) then return "error:reply-boundary"
+			end repeat
+			set body to my blankLine(body) & "```" & lang & linefeed & t & linefeed & "```" & linefeed
 		else if r is "AXHeading" then
-			set body to body & linefeed & "## " & v & linefeed
+			set body to my blankLine(body) & "## " & v & linefeed
 		else if r is "AXStaticText" then
 			if not my isTail(v) then set body to body & v & linefeed
 			if (my lastLine(v)) is endMark then
@@ -343,11 +462,11 @@ on replyFrom(recs, tag)
 				set t to (items 1 thru -2 of rows_) as text
 				set AppleScript's text item delimiters to ""
 				if t contains endMark then return "error:reply-boundary"
-				set body to body & linefeed & t & linefeed & linefeed & endMark & linefeed
+				set body to my blankLine(body) & t & linefeed & linefeed & endMark & linefeed
 				set endAt to j
 				exit repeat
 			end if
-			if t is not "" then set body to body & linefeed & t & linefeed
+			if t is not "" then set body to my blankLine(body) & t & linefeed
 		else
 			-- an unknown container: the message boundary cannot be told, so stop
 			return "error:reply-boundary"
@@ -359,15 +478,62 @@ on replyFrom(recs, tag)
 	repeat with j from (endAt + 1) to n
 		set rec to item j of recs
 		if my isMessageStart(rec) then exit repeat
-		if (role of rec) is not "AXButton" and my hasText(rec) then return "error:end-not-last"
+		-- a date line ("Today 22:01") comes before the next user message after a pause: no value, only a description
+		set dateLine to (role of rec) is "AXStaticText" and my trimmed(val of rec) is "" and (tbl of rec) is ""
+		if (role of rec) is not "AXButton" and not dateLine and my hasText(rec) then return "error:end-not-last"
 	end repeat
-	return "reply" & linefeed & body
+	return "reply" & tab & "messages=" & nMsg & parts & linefeed & body
 end replyFrom
+
+-- unescaped: undo the escaping of collect.js (\\ for a backslash, \n, \r, \t)
+on unescaped(v)
+	if v does not contain "\\" then return v
+	set AppleScript's text item delimiters to "\\\\"
+	set pieces to text items of v
+	set out to {}
+	repeat with piece in pieces
+		set t to contents of piece
+		repeat with pair in {{"\\n", linefeed}, {"\\r", return}, {"\\t", tab}}
+			set AppleScript's text item delimiters to item 1 of pair
+			set ps to text items of t
+			set AppleScript's text item delimiters to item 2 of pair
+			set t to ps as text
+		end repeat
+		set end of out to t
+	end repeat
+	set AppleScript's text item delimiters to "\\"
+	set v to out as text
+	set AppleScript's text item delimiters to ""
+	return v
+end unescaped
+
+-- recordsFrom: message-list records saved by collect.js, one escaped line per element:
+-- role<TAB>identifier<TAB>description<TAB>value<TAB>text<TAB>title
+on recordsFrom(f)
+	set src to read (POSIX file f) as «class utf8»
+	set recs to {}
+	repeat with l in paragraphs of src
+		if (contents of l) is not "" then
+			set AppleScript's text item delimiters to tab
+			set fs to text items of (contents of l)
+			set AppleScript's text item delimiters to ""
+			if (count of fs) is not 6 then return missing value
+			set end of recs to {role:item 1 of fs, ident:my unescaped(item 2 of fs), desc:my unescaped(item 3 of fs), val:my unescaped(item 4 of fs), tbl:my unescaped(item 5 of fs), title:my unescaped(item 6 of fs)}
+		end if
+	end repeat
+	return recs
+end recordsFrom
 
 on run argv
 	set tag to item 1 of argv
 	set appId to item 2 of argv
 	set chan to item 3 of argv
+	-- with a fourth argument, read the records collect.js saved after scrolling, and never touch the app
+	if (count of argv) > 3 then
+		set recs to my recordsFrom(item 4 of argv)
+		if recs is missing value then return "error:unexpected"
+		return my replyFrom(recs, tag)
+	end if
 	tell application "System Events"
 		if not (exists (first application process whose bundle identifier is appId)) then return "error:app-not-running"
 		set p to first application process whose bundle identifier is appId
@@ -401,17 +567,71 @@ on run argv
 		end if
 	end repeat
 
+	-- A reply whose start is above the visible part of the list goes through collect.js, which scrolls and checks
+	-- that nothing between the markers was skipped: Duet keeps only part of the elements outside the visible area.
+	-- So does a reply whose end marker is below the visible part (Duet keeps the start of a long new reply in view).
+	-- (error:start-not-visible and error:off-screen make the adapter call collect.js.)
+	tell application "System Events"
+		set cvTop to item 2 of (get position of cv)
+		set cvBottom to cvTop + (item 2 of (get size of cv))
+	end tell
 	set recs to {}
+	set asked to false
 	repeat with it_ in items_
 		set el to el of it_
-		set r to my attr(el, "AXRole")
-		set t to ""
-		if r is "AXScrollArea" then
-			set t to my tableText(el)
-		else if r is not in {"AXStaticText", "AXHeading", "AXButton"} then
-			set t to my innerText(el, 0)
+		set rec to {role:my attr(el, "AXRole"), ident:my attr(el, "AXIdentifier"), desc:my attr(el, "AXDescription"), val:my attr(el, "AXValue"), tbl:"", title:my attr(el, "AXTitle")}
+		set end of recs to rec
+		if (ident of rec) is "aibo-user-bubble" then
+			-- this attempt's request (its bubble's description holds the request's first line)
+			if (desc of rec) contains ("[hand-it-off request " & tag & "]") then set asked to true
+		else if (role of rec) is "AXStaticText" then
+			set v to val of rec
+			if (y of it_) < cvTop - 1 and my firstLine(v) is in {"[result:" & tag & "]", "[failed:" & tag & "]"} then return "error:start-not-visible"
+			if my lastLine(v) is ("[end:" & tag & "]") then
+				tell application "System Events" to set b to (y of it_) + (item 2 of (get size of el))
+				if b > cvBottom + 1 then return "error:off-screen"
+			end if
 		end if
-		set end of recs to {role:r, ident:my attr(el, "AXIdentifier"), desc:my attr(el, "AXDescription"), val:my attr(el, "AXValue"), tbl:t, title:my attr(el, "AXTitle")}
 	end repeat
-	return my replyFrom(recs, tag)
+
+	-- the own text of containers: tables as Markdown rows, code blocks as they are, anything else as its inner text
+	repeat with j from 1 to count of recs
+		set rec to item j of recs
+		set el to el of item j of items_
+		set r to role of rec
+		if r is "AXScrollArea" then
+			-- a code block is a scroll area around a text area that holds the code as it is
+			set code to missing value
+			tell application "System Events"
+				try
+					set code to value of (first UI element of el whose role is "AXTextArea")
+				end try
+			end tell
+			if code is missing value then
+				set tbl of item j of recs to my tableText(el)
+			else
+				set role of item j of recs to "AXCodeBlock"
+				set tbl of item j of recs to code as text
+			end if
+		else if r is not in {"AXStaticText", "AXHeading", "AXButton"} then
+			set tbl of item j of recs to my innerText(el, 0)
+		end if
+	end repeat
+	set res to my replyFrom(recs, tag)
+	-- the same for a reply whose end marker (checked above as text; here as a table's last row) is below the visible
+	-- part: Duet keeps the start of a long new reply in view
+	if res starts with "reply" then
+		set endMark to "[end:" & tag & "]"
+		repeat with j from 1 to count of recs
+			set rec to item j of recs
+			if (role of rec) is "AXScrollArea" and (tbl of rec) contains endMark then
+				set el to el of item j of items_
+				tell application "System Events" to set b to (y of item j of items_) + (item 2 of (get size of el))
+				if b > cvBottom + 1 then return "error:off-screen"
+			end if
+		end repeat
+	end if
+	-- neither marker nor the request in the list: newer messages pushed all of it out, so collect.js looks further up
+	if res is "waiting" and not asked then return "error:start-not-visible"
+	return res
 end run
