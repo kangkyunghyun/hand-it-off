@@ -224,8 +224,8 @@ release() { [ -z "$reserved" ] || rmdir "$reserved" 2>/dev/null || true; reserve
 scratch=$(mktemp -d)
 trap 'release; rm -rf "$scratch"' EXIT
 
-record_sent() { # record_sent <id> <tag> [uncertain]: the id now counts as sent; the reservation is no longer needed
-  { printf 'sent=%s\napp=%s\ntag=%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$APP" "$2"; [ -z "${3:-}" ] || echo "uncertain=1"; } > "$OUT/$1.sent"
+record_sent() { # record_sent <id> <tag> [uncertain [answer]]: the id now counts as sent; the reservation is no longer needed
+  { printf 'sent=%s\napp=%s\ntag=%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$APP" "$2"; [ -z "${3:-}" ] || printf 'uncertain=1\nanswer=%s\n' "${4:-}"; } > "$OUT/$1.sent"
   release; hint=""
 }
 
@@ -255,7 +255,7 @@ post() { # post <id>: send inbox/<id>.md through the selected app
     *)
       # uncertain, or anything the core does not recognize: the message may have gone out.
       # Record it as sent so it is never sent again by accident; keep the id reserved.
-      record_sent "$id" "$tag" uncertain
+      record_sent "$id" "$tag" uncertain "$r"
       echo "$NAME: the send for $id may or may not have gone out ($APP answered ${r:-nothing})." >&2
       echo "$NAME: Do not send it again. Run $NAME wait $id 300 (it only reads): if the reply comes, it went out and is saved. Otherwise ask the user to check the dedicated $APP window. Only if the user confirms it was not sent: clear the input, then retry $id --force and post $id." >&2
       exit 5 ;;

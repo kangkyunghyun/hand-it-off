@@ -30,7 +30,7 @@ for m in "open.applescript|already-open|open|ready" "open.applescript|opened|ope
          "send.applescript|error:window-state-unknown|send|error:window-state-unknown" "send.applescript|error:input-changed|send|error:input-changed" \
          "read.applescript|error:window-state-unknown|read|error:window-state-unknown" "read.applescript|error:end-not-last|read|error:end-not-last" \
          "send.applescript|sent|send|sent" "send.applescript|busy:duet-in-use|send|busy:frontmost" "send.applescript|busy:slow|send|busy:slow" "send.applescript|busy:input-not-empty|send|error:input-not-empty" \
-         "send.applescript|uncertain|send|uncertain" "send.applescript|error:mail-button-refused|send|error:mail-button-refused" \
+         "send.applescript|uncertain|send|uncertain" "send.applescript|uncertain:input-not-cleared|send|uncertain:input-not-cleared" "send.applescript|error:mail-button-refused|send|error:mail-button-refused" \
          "send.applescript|osascript is not allowed assistive access. (-25211)|send|error:accessibility" \
          "send.applescript|osascript에 보조 접근이 허용되지 않습니다. (-25211)|send|error:accessibility" \
          "send.applescript|Not authorized to send Apple events to System Events. (-1743)|send|error:automation" \
@@ -48,9 +48,9 @@ done
 grep -qE '^send.applescript /tmp/msg com.anthropic.aibo.macOS test-channel /.+ 30$' "$tmp/calls" || fail "send arguments: $(cat "$tmp/calls")"; ok
 # after the press marker is written, every failure is uncertain; before it, errors stay errors
 osa "send.applescript) printf pressing > \"\$4\"; echo error:send-button-not-found ;;"
-[ "$("$a" send x)" = uncertain ] || fail "error after press should be uncertain"; ok
+[ "$("$a" send x)" = uncertain:send-button-not-found ] || fail "error after press should be uncertain, with the reason"; ok
 osa "send.applescript) printf pressing > \"\$4\"; echo 'execution error: something (-1712)' ;;"
-[ "$("$a" send x)" = uncertain ] || fail "crash after press should be uncertain"; ok
+case $("$a" send x) in uncertain:*) ;; *) fail "crash after press should be uncertain" ;; esac; ok
 osa "send.applescript) printf pressing > \"\$4\"; echo sent ;;"
 [ "$("$a" send x)" = sent ] || fail "sent after press"; ok
 osa "send.applescript) echo error:send-button-not-found ;;"
@@ -60,7 +60,7 @@ osa "open.applescript) sleep 5; echo opened ;; send.applescript) printf pressing
 s0=$(date +%s)
 [ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" open)" = error:timeout ] || fail "open timeout"; ok
 [ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" read t-1)" = error:timeout ] || fail "read timeout"; ok
-[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = uncertain ] || fail "send timeout after press should be uncertain"; ok
+[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = uncertain:timeout ] || fail "send timeout after press should be uncertain"; ok
 osa "send.applescript) sleep 5; echo sent ;;"
 [ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = error:timeout ] || fail "send timeout before press"; ok
 [ $(( $(date +%s) - s0 )) -lt 10 ] || fail "timeouts took too long"; ok

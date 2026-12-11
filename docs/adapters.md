@@ -42,7 +42,7 @@ result code from the table below. Anything an adapter cannot do yet answers `err
 | `template` | print the message template. The core replaces the line `{{BODY}}` with the request and every `{{TAG}}` with the tag | the template, or `error:<code>` |
 | `status` | look only; change nothing | `ready` followed by `frontmost=yes\|no` and `input=empty\|text\|unknown` lines; or `not-open`, `error:<code>` |
 | `open` | make the dedicated conversation window ready, opening it only if it is missing, and reusing it otherwise. Never close it | `ready`, `opened`, `busy:<reason>`, `error:<code>` |
-| `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent`, `uncertain`, `busy:<reason>`, `error:<code>` |
+| `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent`, `uncertain[:<reason>]`, `busy:<reason>`, `error:<code>` |
 | `read <tag>` | read the one reply carrying this tag. Never click, type, or scroll | `waiting`, `waiting:<reason>`, `partial`, `reply` followed by the raw reply, `error:<code>` |
 | `preflight` | look only; check everything the app needs, in order | one line per check: `ok <check>` or `fail <check> <the step a person takes>`; or `error:<code>`. Stop at a failure that later checks depend on |
 | `explain <code> [read]` | one line telling the user what to do about `error:<code>` or `busy:<reason>`. With `read`, the error came while reading a request that was already sent: never say nothing was sent, and never ask to send again | free text |
@@ -54,7 +54,7 @@ Result codes:
 - `sent`: the message went out and the input box is empty again.
 - `busy:<reason>`: the app is in use (for example it is the frontmost app) or too slow to press with time to spare. Nothing was pressed, and any text the adapter typed was cleared. The core retries only the reasons on its list (`busy:frontmost`, `busy:slow`) every few seconds, up to `HAND_IT_OFF_BUSY_WAIT`; any other reason stops at once. An adapter that gives up before pressing must read the input again: if it no longer holds exactly the typed text, someone may have sent it, so the answer is `uncertain`, not `busy`.
 - `error:<code>` from `send`: **only before the send button was pressed**. The core releases the reservation, so the same id can be posted again.
-- `uncertain`: the send button was pressed (or pressing was attempted), and then anything went wrong, including a timeout or a crash. The message may have gone out. The core records the id as sent with `uncertain=1`, exits with code 5, shows it in `status`, and refuses `retry` without `--force`.
+- `uncertain` or `uncertain:<reason>`: the send button was pressed (or pressing was attempted), and then anything went wrong, including a timeout or a crash. The message may have gone out. The reason is for the log. The core records the id as sent with `uncertain=1` and the answer, exits with code 5, shows it in `status`, and refuses `retry` without `--force`.
 - `waiting`, `waiting:<reason>`, `partial`: no complete reply yet; the core keeps polling.
 - `reply` then the raw reply on the following lines, from the start marker line (`[result:<tag>]` or `[failed:<tag>]`) to the end marker line (`[end:<tag>]`). The end marker counts only as a line of its own that closes the message.
 - `error:<code>`: stop. The core prints `explain <code>` and exits 2 (from `read` it prints `explain <code> read`: exit 7, because the request already went out and must not be sent again). The core never retries an error.
@@ -67,7 +67,7 @@ Result codes:
 - Find the send button by something stable (an accessibility identifier) inside the input's composer, and press it only if exactly one matches. Refuse buttons that would act outside the conversation (for example an email draft's send button).
 - Right before pressing, check again that the app is not frontmost and that the input holds exactly the typed text. If not, do not press.
 - Mark the moment of pressing, so that every failure after it becomes `uncertain`, never `error:<code>`.
-- Give every call into the app a time limit; on the limit, stop the call and answer `error:timeout` (or `uncertain` after pressing). Press only with time to spare, so the limit does not cut off the check after the press, and give the app a few seconds to take the message before answering `uncertain`.
+- Give every call into the app a time limit; on the limit, stop the call and answer `error:timeout` (or `uncertain` after pressing). Press only with time to spare, so the limit does not cut off the check after the press, and give the app a few seconds to take the message before answering `uncertain`. Look for positive signs that it went out (for Duet: the input is empty again, found afresh, or the request shows up as the user's message) rather than one read of an element the app may have rebuilt.
 - In `read`, return only the one reply that starts with the start marker for this tag and ends with the end marker line, inside one message. If the reply is split, mixed with other messages, the end marker is not the last line, or the tag appears twice, answer an error instead of a partial result. An error from `read` never asks to send the request again: it already went out.
 - If text was typed but could not be sent, clear the input again, but only while it still holds exactly the typed text.
 

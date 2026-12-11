@@ -117,7 +117,7 @@ for r in uncertain 'garbage' ''; do
   fake "send) echo '$r' ;;"
   id="u$pass"; echo x | "$h" new "$id" >/dev/null
   run post "$id"
-  [ "$code" = 5 ] && grep -q '^uncertain=1$' "$W/outbox/$id.sent" && grep -q 'may or may not have gone out' <<<"$out" && grep -q 'Do not send it again' <<<"$out" && grep -q "wait $id 300" <<<"$out" || fail "send answer '$r' should be uncertain (exit 5): $code $out"
+  [ "$code" = 5 ] && grep -q '^uncertain=1$' "$W/outbox/$id.sent" && grep -qx "answer=$r" "$W/outbox/$id.sent" && grep -q 'may or may not have gone out' <<<"$out" && grep -q 'Do not send it again' <<<"$out" && grep -q "wait $id 300" <<<"$out" || fail "send answer '$r' should be uncertain (exit 5): $code $out"
   run post "$id"; [ "$code" = 2 ] || fail "uncertain resent"
   ok
 done

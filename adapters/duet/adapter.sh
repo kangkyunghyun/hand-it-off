@@ -48,7 +48,7 @@ code() { # map the AppleScript output (first line) to an interface result code
     ambiguous) echo error:ambiguous-window ;;
     unknown) echo error:window-state-unknown ;;
     error:start-not-visible) echo waiting:start-not-visible ;;
-    opened|not-open|sent|uncertain|waiting|partial|error:*) echo "$1" ;;
+    opened|not-open|sent|uncertain|uncertain:*|waiting|partial|error:*) echo "$1" ;;
     *) echo "error:unexpected" ;;
   esac
 }
@@ -73,7 +73,8 @@ case $cmd in
     mark=$(mktemp); trap 'rm -f "$mark"' EXIT
     r=$(osa send.applescript "${1:?send <file>}" "$APP_ID" "$CHANNEL" "$mark" "$TIMEOUT")
     c=$(code "${r%%$'\n'*}")
-    if [ -s "$mark" ] && [ "$c" != sent ]; then c=uncertain; fi
+    # (keep the reason for the log: uncertain:<what went wrong after the press>)
+    if [ -s "$mark" ] && [ "$c" != sent ]; then case $c in uncertain*) ;; *) c="uncertain:${c#error:}" ;; esac; fi
     echo "$c" ;;
   read)
     r=$(osa read.applescript "${1:?read <tag>}" "$APP_ID" "$CHANNEL")

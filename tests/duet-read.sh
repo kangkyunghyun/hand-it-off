@@ -41,7 +41,7 @@ end run
 AS
 ok() { echo >> "$tmp/passed"; }   # check runs at the end of a pipeline (a subshell), so count in a file
 fail() { echo "FAIL: $*" >&2; exit 1; }
-el() { printf '%s\t%s\t%s\t%s' "$@"; [ $# -lt 5 ] || printf '\t%s' "$5"; echo; }   # el <role> <identifier> <description> <value> [text]
+el() { printf '%s\t%s\t%s\t%s' "$1" "$2" "$3" "$4"; [ $# -lt 5 ] || printf '\t%s' "$5"; echo; }   # el <role> <identifier> <description> <value> [text]
 check() { # check <name> <want first line> [want body]; elements come on standard input
   cat > "$tmp/els"
   got=$(osascript "$tmp/harness.applescript" "$tmp/read.scpt" "$tmp/els" 2>&1 | tr '\r' '\n' || true)
@@ -55,6 +55,13 @@ bubble() { el AXStaticText aibo-user-bubble "나: [hand-it-off request t-1]" "[h
 { bubble; el AXStaticText "" "Claude, 20:22, 3 of 4" "[result:t-1]"; el AXStaticText "" "" "Intro"
   el AXStaticText "" "" "Table"; el AXScrollArea "" "" "| a | b |"; el AXButton "" "Copy table" ""
   el AXStaticText "" "" "[end:t-1]"; el AXButton "" "Copy" ""; } | check "one message" reply "| a | b |"
+# seen live: Duet sent the table in one message and the end marker line alone as the next message. That next
+# message counts as the end only if it holds nothing but the end marker
+{ bubble; el AXStaticText "" "Claude, 21:35, 20 of 21" "[result:t-1]"; el AXScrollArea "" "" "" "| a | b |\\n| --- | --- |\\n| 1 | 2 |"
+  el AXStaticText "" "" "Table"; el AXButton "" "Copy table" ""; el AXStaticText "" "Claude, 21:35, 21 of 21" "[end:t-1]"; } | check "end marker alone in the next message" reply "| 1 | 2 |"
+{ bubble; el AXStaticText "" "Claude, 1" "[result:t-1]"; el AXStaticText "" "" "Body"; el AXStaticText "" "Claude, 2" "[end:t-1]"; el AXStaticText "" "" "PS"; } | check "text after an end-marker message" error:end-not-last
+{ bubble; el AXStaticText "" "Claude, 1" "[result:t-1]"; el AXStaticText "" "" "Body"; el AXStaticText "" "Claude, 2" "More\\n[end:t-1]"; } | check "next message with more than the end marker" error:reply-split
+{ bubble; el AXStaticText "" "Claude, 1" "[result:t-1]"; el AXStaticText aibo-user-bubble "나: [end:t-1]" "[end:t-1]"; } | check "end marker typed by the user" error:reply-boundary
 # a reply over two Duet messages is never joined
 { bubble; el AXStaticText "" "Claude, 20:22, 3 of 4" "[result:t-1]"; el AXStaticText "" "" "Intro"
   el AXStaticText "" "Claude, 20:22, 4 of 4" "Rest"; el AXStaticText "" "" "[end:t-1]"; } | check "split reply" error:reply-split

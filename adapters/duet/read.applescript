@@ -9,7 +9,8 @@
 -- time and position; the following paragraphs of the same message have no description. If another message,
 -- a user bubble, another tag, or an unknown container appears before the end marker, nothing is returned.
 -- The end marker counts only as the last line of an element (or as the last row of a table, where Markdown puts a
--- line written right under a table), and only if nothing but buttons and UI labels follows it inside the same message.
+-- line written right under a table, or as Duet's next message when that message is the end marker and nothing else),
+-- and only if nothing but buttons and UI labels follows it inside the same message.
 -- Buttons (copy, email draft send, and so on) are never read. Table headers and UI labels are filtered.
 -- Output: waiting | partial | error:<reason> | "reply", a newline, then the raw reply from the start marker
 -- line to the end marker line. The core checks the markers again and strips them.
@@ -310,6 +311,13 @@ on replyFrom(recs, tag)
 		if j > startAt then
 			if my isMessageStart(rec) then
 				if (ident of rec) is "aibo-user-bubble" then return "error:reply-boundary"
+				-- Duet sometimes sends the end marker line alone as its next message (seen after a table). Only a
+				-- message whose text is exactly the end marker closes the reply; anything else is a split.
+				if r is "AXStaticText" and my trimmed(v) is endMark then
+					set body to body & endMark & linefeed
+					set endAt to j
+					exit repeat
+				end if
 				return "error:reply-split"
 			end if
 			if r is "AXStaticText" and my isMarker(v) and (my lastLine(v)) is not endMark then return "error:reply-boundary"

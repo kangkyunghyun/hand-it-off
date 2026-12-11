@@ -13,8 +13,9 @@
 -- (half the limit, for a short limit) are left, so the limit does not cut off the check after the press; with less
 -- time left the answer is busy:slow (nothing pressed; the caller tries again), but only after the input was read
 -- again and still held exactly our text, which is then cleared; if it was empty or changed, the answer is uncertain.
--- After pressing, the input must turn empty within 5 s; Duet can be slow to clear it while it is busy.
--- Output: sent | uncertain | busy:<reason> | error:<reason>. If typed text could not be sent before pressing,
+-- After pressing, the send counts as done when, within about 6 s, the input is empty again or the request shows up as the
+-- user's message in the message list. Otherwise the answer is uncertain:<reason>.
+-- Output: sent | uncertain[:<reason>] | busy:<reason> | error:<reason>. If typed text could not be sent before pressing,
 -- the input is cleared again, but only while it still holds exactly our text.
 
 on findId(el, target, depth)
@@ -203,6 +204,52 @@ on clearOurs(t, msg)
 	if my sameText(my attr(t, "AXValue"), msg) then my clearInput(t)
 end clearOurs
 
+-- requestShown: a user message in the dedicated window whose first line ends with the first line of our message
+-- (which carries this attempt's tag). Any error looking counts as not shown.
+on requestShown(w, firstLine)
+	try
+		set cv to my findMessages(w, 0)
+		if cv is missing value then return false
+		tell application "System Events" to set kids to UI elements of cv
+		repeat with k in kids
+			set k to contents of k
+			if (my attr(k, "AXIdentifier")) is "aibo-user-bubble" then
+				-- Duet keeps the text in the description, after a speaker label ("나: ..."); look at the value too
+				repeat with v in {my attr(k, "AXDescription"), my attr(k, "AXValue")}
+					set v to contents of v
+					if v is not "" then
+						if (paragraph 1 of v) ends with firstLine then return true
+					end if
+				end repeat
+			end if
+		end repeat
+	end try
+	return false
+end requestShown
+
+-- findMessages: the message list (identifier chat-collection-view); only looked at, never searched for buttons
+on findMessages(el, depth)
+	if depth > 14 then return missing value
+	tell application "System Events"
+		try
+			if (value of attribute "AXIdentifier" of el) is "chat-collection-view" then return el
+		end try
+		try
+			if role of el is in {"AXOutline", "AXRow", "AXTable"} then return missing value
+		end try
+		try
+			set kids to UI elements of el
+		on error
+			return missing value
+		end try
+	end tell
+	repeat with k in kids
+		set r to my findMessages(contents of k, depth + 1)
+		if r is not missing value then return r
+	end repeat
+	return missing value
+end findMessages
+
 -- backOff: give up before pressing, with the answer the caller may retry. Only if the input still holds exactly
 -- our text is it cleared and the busy answer returned (nothing pressed, safe to try again). If it is empty or holds
 -- other text, someone may have sent our text in the meantime, so the answer is uncertain and nothing is retried.
@@ -298,15 +345,35 @@ on run argv
 	do shell script "printf pressing > " & quoted form of markPath
 	try
 		tell application "System Events" to perform action "AXPress" of b
-		-- Duet empties the input once it takes the message; while it is busy that can take a few seconds
-		repeat 10 times
-			delay 0.5
-			-- read the input directly: a failed read must not look like an empty box
-			tell application "System Events" to set leftText to value of attribute "AXValue" of t
-			if leftText is missing value or (leftText as text) is "" then return "sent"
-		end repeat
 	on error
-		return "uncertain"
+		return "uncertain:press-failed"
 	end try
-	return "uncertain"
+	-- Sent when, within about 6 s, the input is empty again (found afresh each time: Duet may rebuild the composer, and a
+	-- stale reference would fail to read) or our request shows up as the user's message in the message list (its
+	-- first line carries this attempt's tag). Otherwise uncertain, with the reason for the log.
+	set firstLine to paragraph 1 of msg
+	set why to "input-not-cleared"
+	set tp to current date
+	repeat
+		delay 0.5
+		set t2 to my findId(w, "chat-input", 0)
+		if t2 is missing value then
+			set why to "input-not-found"
+		else
+			set leftText to "?"
+			tell application "System Events"
+				try
+					-- read directly: a failed read must not look like an empty box
+					set leftText to value of attribute "AXValue" of t2
+				on error
+					set why to "input-unreadable"
+				end try
+			end tell
+			if leftText is missing value then return "sent"
+			if (leftText as text) is "" then return "sent"
+		end if
+		if my requestShown(w, firstLine) then return "sent"
+		if ((current date) - tp) >= 6 then exit repeat
+	end repeat
+	return "uncertain:" & why
 end run
