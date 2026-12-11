@@ -2,8 +2,7 @@ hand-it-off: Hand tasks from your coding agent to personal agent apps like Claud
 
 ![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)
 
-<!-- Hero image and demo GIF go here. -->
-> Demo coming.
+[![hand-it-off demo](assets/demo.gif)](assets/demo.mp4)
 
 [한국어](README.ko.md)
 

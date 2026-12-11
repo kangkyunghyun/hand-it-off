@@ -2,8 +2,7 @@ hand-it-off: 코딩 에이전트가 하던 일을 Claude Duet 같은 개인 에�
 
 ![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey) macOS 전용
 
-<!-- 히어로 이미지와 데모 GIF 자리 -->
-> 데모 준비 중입니다.
+[![hand-it-off 데모](assets/demo.gif)](assets/demo.mp4)
 
 [English](README.md)
 
