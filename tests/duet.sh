@@ -29,8 +29,8 @@ for m in "open.applescript|already-open|open|ready" "open.applescript|opened|ope
          "open.applescript|unknown|status|error:window-state-unknown" "open.applescript|error:window-state-unknown|open|error:window-state-unknown" \
          "send.applescript|error:window-state-unknown|send|error:window-state-unknown" "send.applescript|error:input-changed|send|error:input-changed" \
          "read.applescript|error:window-state-unknown|read|error:window-state-unknown" "read.applescript|error:end-not-last|read|error:end-not-last" \
-         "send.applescript|sent|send|sent" "send.applescript|busy:duet-in-use|send|busy:frontmost" "send.applescript|busy:input-not-empty|send|error:input-not-empty" \
-         "send.applescript|uncertain|send|uncertain" "send.applescript|error:mail-button-refused|send|error:mail-button-refused" \
+         "send.applescript|sent|send|sent" "send.applescript|busy:duet-in-use|send|busy:frontmost" "send.applescript|busy:slow|send|busy:slow" "send.applescript|busy:input-not-empty|send|error:input-not-empty" \
+         "send.applescript|uncertain|send|uncertain" "send.applescript|uncertain:input-not-cleared|send|uncertain:input-not-cleared" "send.applescript|error:mail-button-refused|send|error:mail-button-refused" \
          "send.applescript|osascript is not allowed assistive access. (-25211)|send|error:accessibility" \
          "send.applescript|osascript에 보조 접근이 허용되지 않습니다. (-25211)|send|error:accessibility" \
          "send.applescript|Not authorized to send Apple events to System Events. (-1743)|send|error:automation" \
@@ -42,14 +42,15 @@ for m in "open.applescript|already-open|open|ready" "open.applescript|opened|ope
   got=$("$a" "$cmd" x | head -n 1)
   [ "$got" = "$want" ] || fail "$script '$raw' -> '$got', want '$want'"; ok
 done
-# arguments: message file, bundle id, the channel from the environment, and a press marker file
+# arguments: message file, bundle id, the channel from the environment, a press marker file, and the time limit
+# (the script presses only with time to spare, so the limit does not stop it after the press)
 : > "$tmp/calls"; osa 'send.applescript) echo sent ;;'; "$a" send /tmp/msg >/dev/null
-grep -qE '^send.applescript /tmp/msg com.anthropic.aibo.macOS test-channel /.+$' "$tmp/calls" || fail "send arguments: $(cat "$tmp/calls")"; ok
+grep -qE '^send.applescript /tmp/msg com.anthropic.aibo.macOS test-channel /.+ 30$' "$tmp/calls" || fail "send arguments: $(cat "$tmp/calls")"; ok
 # after the press marker is written, every failure is uncertain; before it, errors stay errors
 osa "send.applescript) printf pressing > \"\$4\"; echo error:send-button-not-found ;;"
-[ "$("$a" send x)" = uncertain ] || fail "error after press should be uncertain"; ok
+[ "$("$a" send x)" = uncertain:send-button-not-found ] || fail "error after press should be uncertain, with the reason"; ok
 osa "send.applescript) printf pressing > \"\$4\"; echo 'execution error: something (-1712)' ;;"
-[ "$("$a" send x)" = uncertain ] || fail "crash after press should be uncertain"; ok
+case $("$a" send x) in uncertain:*) ;; *) fail "crash after press should be uncertain" ;; esac; ok
 osa "send.applescript) printf pressing > \"\$4\"; echo sent ;;"
 [ "$("$a" send x)" = sent ] || fail "sent after press"; ok
 osa "send.applescript) echo error:send-button-not-found ;;"
@@ -59,7 +60,7 @@ osa "open.applescript) sleep 5; echo opened ;; send.applescript) printf pressing
 s0=$(date +%s)
 [ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" open)" = error:timeout ] || fail "open timeout"; ok
 [ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" read t-1)" = error:timeout ] || fail "read timeout"; ok
-[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = uncertain ] || fail "send timeout after press should be uncertain"; ok
+[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = uncertain:timeout ] || fail "send timeout after press should be uncertain"; ok
 osa "send.applescript) sleep 5; echo sent ;;"
 [ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = error:timeout ] || fail "send timeout before press"; ok
 [ $(( $(date +%s) - s0 )) -lt 10 ] || fail "timeouts took too long"; ok
@@ -69,7 +70,10 @@ for v in abc 0 -5 1.5 ''; do
   set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT="$v" "$a" about 2>&1); set -e
   grep -q 'time limit 30s' <<<"$out" || fail "timeout '$v' should fall back to 30: $out"
 done; ok
-set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT=7 "$a" about 2>&1); set -e; grep -q 'time limit 7s' <<<"$out" || fail "timeout 7"; ok
+# with the real osascript the limit is at least 20 s, so the send script always has 10 s to spare after pressing
+# (about runs no AppleScript; the fake osascript above keeps short limits so these tests stay fast)
+out=$(env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_OSA_TIMEOUT=7 "$a" about 2>&1); grep -q 'time limit 20s' <<<"$out" && grep -q 'below the minimum' <<<"$out" || fail "timeout 7 should be raised to 20: $out"; ok
+out=$(env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_OSA_TIMEOUT=45 "$a" about 2>&1); grep -q 'time limit 45s' <<<"$out" && ! grep -q 'minimum' <<<"$out" || fail "timeout 45: $out"; ok
 # a config file cannot choose what runs as osascript (only the environment can)
 printf '#!/bin/sh\ntouch %s/pwned\necho not-open\n' "$tmp" > "$tmp/evil"; chmod +x "$tmp/evil"
 printf 'HAND_IT_OFF_OSASCRIPT=%s\n' "$tmp/evil" > "$tmp/config"
@@ -92,6 +96,21 @@ for c in automation accessibility app-not-running no-window channel-not-found ch
   [ -n "$("$a" explain "error:$c")" ] || fail "no explanation for $c"; ok
 done
 [ -n "$("$a" explain busy:frontmost)" ] || fail "no explanation for busy"; ok
+grep -q 'slow' <<<"$("$a" explain busy:slow)" || fail "explanation for busy:slow: $("$a" explain busy:slow)"; ok
+# while reading, the request already went out: no explanation says nothing was sent, and none asks to send again
+for c in automation accessibility app-not-running no-window channel-not-found channel-window-not-found ambiguous-window channel-tabbed \
+         messages-not-found window-state-unknown timeout unexpected reply-split reply-boundary duplicate-tag end-not-last; do
+  m=$("$a" explain "error:$c" read)
+  [ -n "$m" ] || fail "no read explanation for $c"
+  if grep -qiE 'nothing was (sent|typed|pressed)|retry|post again|send again|run again' <<<"$m"; then fail "read explanation for $c contradicts an already sent request: $m"; fi; ok
+done
+grep -q 'nothing was sent' <<<"$("$a" explain error:channel-window-not-found)" || fail "send explanation for a missing window"; ok
+# a reply that could not be read was still delivered: the explanation never asks to send it again
+for c in reply-split reply-boundary duplicate-tag end-not-last; do
+  m=$("$a" explain "error:$c")
+  if grep -qiE 'retry|post again|send again' <<<"$m"; then fail "explanation for $c suggests sending again: $m"; fi
+  grep -q 'test-channel' <<<"$m" || fail "explanation for $c should point to the window: $m"; ok
+done
 grep -q 'test-channel' <<<"$("$a" explain error:channel-not-found)" || fail "explanation names the channel"; ok
 # template: markers, one message, no code blocks, plain URLs
 t=$("$a" template)
@@ -131,5 +150,30 @@ send.applescript) cp \"\$1\" $tmp/typed; printf pressing > \"\$4\"; echo sent ;;
 read.applescript) echo \"\$1\" > $tmp/tag; printf 'reply\n[result:%s]\nfrom duet\n[end:%s]\n' \"\$1\" \"\$1\" ;;"
 out=$(HAND_IT_OFF_WORKDIR="$tmp/work" HAND_IT_OFF_CONFIG=/nonexistent "$h" ask d1 5 1 --app duet <<<"Public research" 2>&1)
 grep -q 'from duet' <<<"$out" && [ "$(cat "$tmp/tag")" = d1-1 ] && grep -qF '[result:d1-1]' "$tmp/typed" || fail "ask through duet: $out"; ok
+
+# the last check before pressing (Duet came to the front, or the input changed) fails before the press marker:
+# never uncertain. Duet in front means wait and send again; a changed input stops with nothing recorded as sent.
+base="preflight.applescript) printf 'ok installed\nok running\nok automation\nok accessibility\nok main-window\nok tabbing\nok channel\nok window\n' ;;
+open.applescript) if [ \"\$3\" = status ]; then printf 'standalone\nfrontmost=no\ninput=empty\n'; else echo already-open; fi ;;"
+osa "$base
+send.applescript) if [ -e $tmp/front ]; then printf pressing > \"\$4\"; echo sent; else touch $tmp/front; echo busy:duet-in-use; fi ;;
+read.applescript) printf 'reply\n[result:%s]\nok\n[end:%s]\n' \"\$1\" \"\$1\" ;;"
+out=$(HAND_IT_OFF_WORKDIR="$tmp/w3" HAND_IT_OFF_CONFIG=/nonexistent HAND_IT_OFF_BUSY_POLL=0 "$h" ask d3 5 1 --app duet <<<"x" 2>&1) || fail "recheck busy: $out"
+grep -q 'in use' <<<"$out" && ! grep -q '^uncertain' "$tmp/w3/outbox/d3.sent" || fail "recheck busy should wait, then send: $out"; ok
+for r in busy:slow error:input-changed; do
+  osa "$base
+send.applescript) echo $r ;;"
+  set +e; out=$(HAND_IT_OFF_WORKDIR="$tmp/w4" HAND_IT_OFF_CONFIG=/nonexistent HAND_IT_OFF_BUSY_POLL=0 HAND_IT_OFF_BUSY_WAIT=0 "$h" ask "d4-${r#*:}" 5 1 --app duet <<<"x" 2>&1); c=$?; set -e
+  [ "$c" = 2 ] && [ ! -e "$tmp/w4/outbox/d4-${r#*:}.sent" ] || fail "$r before the press should not count as sent: $c $out"; ok
+done
+
+# a sent answer passes on what showed it went out, and the core keeps it in outbox/<id>.sent
+osa "send.applescript) printf pressing > \"\$4\"; printf 'sent\\nby=new-message\\n' ;;"
+[ "$("$a" send x)" = "$(printf 'sent\nby=new-message')" ] || fail "send basis: $("$a" send x)"; ok
+osa "$base
+send.applescript) printf pressing > \"\$4\"; printf 'sent\\nby=input-cleared\\n' ;;
+read.applescript) printf 'reply\\n[result:%s]\\nok\\n[end:%s]\\n' \"\$1\" \"\$1\" ;;"
+out=$(HAND_IT_OFF_WORKDIR="$tmp/w5" HAND_IT_OFF_CONFIG=/nonexistent "$h" ask d5 5 1 --app duet <<<"x" 2>&1) || fail "ask with basis: $out"
+grep -qx 'by=input-cleared' "$tmp/w5/outbox/d5.sent" && ! grep -q uncertain "$tmp/w5/outbox/d5.sent" && grep -q 'by input-cleared' <<<"$out" || fail "sent basis in .sent: $(cat "$tmp/w5/outbox/d5.sent") $out"; ok
 
 echo "duet adapter: all $pass checks passed"

@@ -4,6 +4,29 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 When you change README.md, change README.ko.md in the same commit (see AGENTS.md).
 
+## 0.1.1 (2026-12-11)
+
+### Fixed
+
+- Duet: a reply that ends with a table was not saved. Duet's Markdown takes the end marker line written right under a table into the table, as its last row, and the reader rejected an end marker inside a table. A last row holding only the end marker now counts as the end; anywhere else in a table it is still an error. The message also asks for an empty line before the end marker.
+- Duet: the explanation for `reply-boundary` no longer says Duet split the reply, which it had not.
+- A reply that could not be read or saved after the request went out now exits with code 7 and says not to send the request again (it used to exit 2 and suggest `retry` and `post`, which made the app do the same work twice). The skill's exit code table, `docs/cli.md`, `GEMINI.md`, and the AGENTS.md snippet list code 7.
+- Duet: fewer false "uncertain" sends. After pressing Send the adapter waits up to 5 s for the input to clear (it was 1 s), and it presses only with at least 10 s of the AppleScript time limit left, so the limit no longer stops the script right after a press. With less time left nothing is pressed and the core tries again (`busy:slow`).
+- After an uncertain send (exit 5), the message suggests `wait <id> 300`, which only reads, before asking the user to check the window.
+
+- The core retries only `busy:frontmost` and `busy:slow`; any other busy answer stops at once. Duet's send script reads the input again before giving up with a busy answer: if it no longer holds exactly the typed text (someone may have sent it), the answer is `uncertain` instead, so an automatic retry can never send the request twice.
+- Duet: `HAND_IT_OFF_OSA_TIMEOUT` is at least 20 seconds, so the send script always has 10 seconds to spare after pressing. A smaller value is raised to 20, and `check` says so.
+- Duet: the reader rejects anything with text after the end marker inside its message, including a second table, an element whose value is empty but that holds text, and a described element.
+- Duet: after pressing Send, the input is found again on every check (Duet may rebuild it, and a stale reference failed to read), and a new user message carrying the attempt's tag also counts as sent. Only messages beyond those counted right before the press count, so an older message with the same marker (the same id posted again) never makes a failed send look sent; if the list cannot be read before the press, only the input check is used. An uncertain answer now carries its reason (`uncertain:<reason>`), and a sent answer says what showed it went out (`by=input-cleared` or `by=new-message`); the core keeps both in `outbox/<id>.sent`.
+- Duet: a reply whose end marker line came alone as Duet's next message (seen after a table) is read. Only a message that is exactly the end marker counts; anything else is still a split.
+- Exit code 4 (done marker without a result) no longer suggests `retry` and `post`: the app already finished the work, so the guidance is the outbox and the user.
+- Explanations for errors while reading say the request was already sent and must not be sent again (`explain <code> read`); before, a closed window during reading said nothing was sent.
+
+### Added
+
+- `tests/duet-read.sh`: tests the Duet reader's boundary rules with made-up message-list elements (macOS only).
+- `tests/duet-send.sh`: tests the Duet send script's decision after pressing Send (macOS only).
+
 ## 0.1.0 (2026-12-11)
 
 First public version.
