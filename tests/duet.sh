@@ -3,8 +3,8 @@
 # shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
-a="$repo/skills/hand-it-off/adapters/duet/adapter.sh"
-h="$repo/skills/hand-it-off/scripts/hand-it-off.sh"
+a="$repo/adapters/duet/adapter.sh"
+h="$repo/bin/hand-it-off"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 export HAND_IT_OFF_DUET_CHANNEL=test-channel HAND_IT_OFF_OSASCRIPT="$tmp/osa"
 pass=0
@@ -66,14 +66,15 @@ osa "send.applescript) sleep 5; echo sent ;;"
 # the time limit must be a positive whole number; anything else falls back to 30 seconds
 osa "open.applescript) echo not-open ;;"
 for v in abc 0 -5 1.5 ''; do
-  set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT="$v" "$a" check 2>&1); set -e
+  set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT="$v" "$a" about 2>&1); set -e
   grep -q 'time limit 30s' <<<"$out" || fail "timeout '$v' should fall back to 30: $out"
 done; ok
-set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT=7 "$a" check 2>&1); set -e; grep -q 'time limit 7s' <<<"$out" || fail "timeout 7"; ok
+set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT=7 "$a" about 2>&1); set -e; grep -q 'time limit 7s' <<<"$out" || fail "timeout 7"; ok
 # a config file cannot choose what runs as osascript (only the environment can)
 printf '#!/bin/sh\ntouch %s/pwned\necho not-open\n' "$tmp" > "$tmp/evil"; chmod +x "$tmp/evil"
 printf 'HAND_IT_OFF_OSASCRIPT=%s\n' "$tmp/evil" > "$tmp/config"
-set +e; env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_CONFIG="$tmp/config" HAND_IT_OFF_WORKDIR="$tmp/w" "$h" check --app duet >/dev/null 2>&1; set -e
+# (a bundle id that is not installed keeps the real osascript away from any real app)
+set +e; env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_DUET_APP_ID=com.example.not-installed HAND_IT_OFF_CONFIG="$tmp/config" HAND_IT_OFF_WORKDIR="$tmp/w" "$h" check --app duet >/dev/null 2>&1; set -e
 [ ! -e "$tmp/pwned" ] || fail "config file chose the osascript program"; ok
 # status passes on the frontmost and input lines only for a usable window
 osa "open.applescript) printf 'standalone\nfrontmost=no\ninput=text\n' ;;"
@@ -97,13 +98,35 @@ t=$("$a" template)
 for want in '[result:{{TAG}}]' '[end:{{TAG}}]' '[failed:{{TAG}}]' '{{BODY}}' 'Do not use code blocks' 'full plain-text URL'; do
   grep -qF "$want" <<<"$t" || fail "template lacks $want"; ok
 done
-# check: not-open exits 1 with the next step
-osa 'open.applescript) echo not-open ;;'
-set +e; out=$("$a" check 2>&1); c=$?; set -e
-[ "$c" = 1 ] && grep -q 'open --app duet' <<<"$out" || fail "check: $out"; ok
+# preflight: every check passes
+osa "preflight.applescript) printf 'ok installed\nok running\nok automation\nok accessibility\nok main-window\nok tabbing\nok channel\nok window not-open\n' ;;"
+out=$("$a" preflight)
+[ "$(grep -c '^ok ' <<<"$out")" = 9 ] && [ "$(head -n 1 <<<"$out")" = "ok macos" ] && ! grep -q '^fail' <<<"$out" || fail "preflight all ok: $out"; ok
+# each failure turns into the step a person takes, in the order of the checks
+for m in "installed|Install the Claude Duet Mac app" "running|Open Claude Duet and sign in" "automation -1743|Privacy & Security > Automation" \
+         "accessibility|Privacy & Security > Accessibility" "main-window|Click Duet in the Dock" "tabbing|AppleWindowTabbingMode manual" \
+         "channel|Create a channel named \"test-channel\"" "window tabbed|Move Tab to New Window" "window ambiguous|More than one Duet window"; do
+  osa "preflight.applescript) printf 'ok installed\nfail ${m%%|*}\n' ;;"
+  out=$("$a" preflight)
+  grep -q "^fail ${m%%[ |]*} .*${m#*|}" <<<"$out" || fail "preflight '${m%%|*}': $out"
+done; ok
+osa "preflight.applescript) printf 'ok installed\nok running\nok automation\nok accessibility\nok main-window\nfail tabbing\nfail channel\n' ;;"
+out=$("$a" preflight); [ "$(grep '^fail' <<<"$out" | cut -d' ' -f2 | tr '\n' ' ')" = "tabbing channel " ] || fail "preflight order: $out"; ok
+# the check script itself failing is a setup failure too, never a pass
+osa "preflight.applescript) echo 'execution error: Not authorized to send Apple events to System Events. (-1743)' ;;"
+grep -q '^fail check .*Automation' <<<"$("$a" preflight)" || fail "preflight crash"; ok
+# without osascript (not macOS) the first check fails
+if [ "$(uname -s)" != Darwin ]; then
+  grep -q '^fail macos' <<<"$(env -u HAND_IT_OFF_OSASCRIPT "$a" preflight)" || fail "macos check"; ok
+fi
+# through the core: a missing channel stops ask before anything is saved or typed
+osa "preflight.applescript) printf 'ok installed\nok running\nok automation\nok accessibility\nok main-window\nok tabbing\nfail channel\n' ;; *) echo \"\$*\" >> $tmp/typedcalls; echo sent ;;"
+set +e; out=$(HAND_IT_OFF_WORKDIR="$tmp/w6" HAND_IT_OFF_CONFIG=/nonexistent "$h" ask d6 5 1 --app duet <<<"x" 2>&1); c=$?; set -e
+[ "$c" = 6 ] && grep -q '1. Create a channel named "test-channel"' <<<"$out" && [ ! -e "$tmp/typedcalls" ] && [ ! -e "$tmp/w6/inbox/d6.md" ] || fail "ask with a missing channel: $c $out"; ok
 
 # one ask through the core with the real Duet adapter and fake osascript
-osa "open.applescript) if [ \"\$3\" = status ]; then printf 'standalone\nfrontmost=no\ninput=empty\n'; else echo already-open; fi ;;
+osa "preflight.applescript) printf 'ok installed\nok running\nok automation\nok accessibility\nok main-window\nok tabbing\nok channel\nok window\n' ;;
+open.applescript) if [ \"\$3\" = status ]; then printf 'standalone\nfrontmost=no\ninput=empty\n'; else echo already-open; fi ;;
 send.applescript) cp \"\$1\" $tmp/typed; printf pressing > \"\$4\"; echo sent ;;
 read.applescript) echo \"\$1\" > $tmp/tag; printf 'reply\n[result:%s]\nfrom duet\n[end:%s]\n' \"\$1\" \"\$1\" ;;"
 out=$(HAND_IT_OFF_WORKDIR="$tmp/work" HAND_IT_OFF_CONFIG=/nonexistent "$h" ask d1 5 1 --app duet <<<"Public research" 2>&1)

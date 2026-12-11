@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks every adapter in skills/hand-it-off/adapters against the interface in docs/adapters.md.
+# Checks every adapter in adapters/ against the interface in docs/adapters.md.
 # shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
 # Apps are never touched: osascript is replaced by a fake. It first reports the app as not running, then
 # a usable window, so status, send, and read are checked on both paths.
@@ -17,13 +17,14 @@ if [ "$mode" = up ]; then
   cat > "$tmp/osa" <<'EOF2'
 #!/bin/sh
 case $(basename "$1") in
+  preflight.applescript) printf 'ok installed\nok running\nok automation\nok accessibility\nok main-window\nok tabbing\nok channel\nok window\n' ;;
   open.applescript) if [ "$4" = status ]; then printf 'standalone\nfrontmost=no\ninput=empty\n'; else echo already-open; fi ;;
   send.applescript) echo sent ;;
   read.applescript) printf 'reply\n[result:%s]\nbody\n[end:%s]\n' "$2" "$2" ;;
 esac
 EOF2
 fi
-for dir in "$repo"/skills/hand-it-off/adapters/*/; do
+for dir in "$repo"/adapters/*/; do
   app=$(basename "$dir"); ad="$dir/adapter.sh"
   [[ $app =~ ^[a-z0-9-]+$ ]] || fail "$app: adapter folder names are lowercase letters, digits, and -"
   [ -x "$ad" ] || fail "$app: adapter.sh missing or not executable"
@@ -49,8 +50,13 @@ for dir in "$repo"/skills/hand-it-off/adapters/*/; do
     esac
     n=$((n + 1))
   done
-  set +e; "$ad" check >/dev/null 2>&1; rc=$?; set -e
-  [ "$rc" = 0 ] || [ "$rc" = 1 ] || fail "$app check: exit $rc"
+  # preflight: exit 0 and either one error line, or "ok <check>" / "fail <check> <step>" lines only
+  set +e; out=$("$ad" preflight); rc=$?; set -e
+  [ "$rc" = 0 ] || fail "$app preflight: exit $rc"
+  if [[ ${out%%$'\n'*} != error:* ]]; then
+    bad=$(printf '%s\n' "$out" | grep -vE '^(ok [a-z-]+( .*)?|fail [a-z-]+ .+)$' || true)
+    [ -z "$bad" ] || fail "$app preflight: bad lines: $bad"
+  fi
   echo "adapter $app ($mode): ok"
 done
 done

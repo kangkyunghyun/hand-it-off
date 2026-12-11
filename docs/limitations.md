@@ -1,0 +1,11 @@
+# Known limitations
+
+- macOS only: hand-it-off drives Mac apps through Accessibility.
+- Duet was tested on one Mac with Korean UI. English UI names ("Open in New Window", the "Messages" list) are accepted but untested.
+- Duet splits a reply that contains code blocks into several messages; such a reply is rejected, not saved partially. The end marker must be the reply's last line, and an empty reply counts as a failure.
+- If a long reply's start scrolls out of the window, it cannot be read (`waiting:start-not-visible`). Split large results into several requests, or scroll the dedicated window up and run `wait <id>` again.
+- Link addresses cannot be read from Duet's window, so Duet is asked to write plain-text URLs.
+- Tab detection was measured only for a separate window; a window attached as a tab was not reproduced.
+- Whether requests show up in Duet's memory or briefings is not verified.
+- Missing Accessibility or Automation permission was tested only with a fake `osascript`. The setup check cannot tell reliably whether Duet is signed in; it checks that Duet's main window (or the dedicated window) is there.
+- Not supported yet: Muse, attachments, Duet's connected-computer mode, recurring Duet tasks.

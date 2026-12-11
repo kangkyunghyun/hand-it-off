@@ -1,11 +1,21 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/). The version number lives only in `VERSION`; CI checks that `gemini-extension.json` and this file agree with it.
 
-- First version: `hand-it-off.sh` with `check`, `init`, `open`, `ask`, `new`, `post`, `wait`, `status`, `retry`, `prompt`, each taking `--app <app>`.
-- App-neutral core plus one adapter per app (`skills/hand-it-off/adapters/<app>/adapter.sh`, interface in `docs/adapters.md`).
-- Claude Duet adapter: sends to one dedicated channel window, reads back one tagged chat reply, refuses email-draft send buttons, never closes the channel window.
-- Muse adapter placeholder: answers "not implemented yet".
-- Waits while the app is frontmost; stops if the input box has text.
-- Safety fixes from review: only bundled adapters load; the core checks the app's state before every send and the reply markers before saving; any failure after pressing send is uncertain and never resent; a failed window check is an error, not "standalone"; per-id attempt counter for tags; the end marker must be the message's last line; empty replies are failures; every AppleScript call has a time limit; the adapter checks the input again right before pressing.
-- Second review: exit code 5 for an uncertain send, `retry --force` required after one, and `status` shows it; Duet's main window is never taken as the dedicated window and titles compare case-sensitively; exactly one Send button or none is pressed; a reservation re-checks the state; the config file cannot set the osascript program; the AppleScript time limit must be a positive whole number; an unreadable input box stops the send.
+When you change README.md, change README.ko.md in the same commit (see AGENTS.md).
+
+## 0.1.0 (2026-12-11)
+
+First public version.
+
+### Added
+
+- `hand-it-off` command (`bin/hand-it-off`): `ask`, `new`, `post`, `wait`, `status`, `retry`, `prompt`, `check` (also `setup`), `init`, `open`, each taking `--app <app>`; plus `install-skill`, `update`, `version`. See `docs/cli.md`.
+- Setup check before every command that sends or reads: macOS, the app installed and running, Automation and Accessibility permissions, the app's main window, window tabbing, the dedicated channel, and its window. Anything missing stops the command with exit code 6 and numbered steps for the user; a full pass is cached for 10 minutes.
+- App-neutral core plus one adapter per app (`adapters/<app>/`, interface in `docs/adapters.md`). Only adapters bundled in the repository are loaded.
+- Claude Duet adapter: types into one dedicated channel window (never Duet's main window), presses its composer's Send button only when exactly one exists and never an email-draft button, reads back one tagged reply, and never closes the window. Every AppleScript call has a time limit.
+- Muse by Meta adapter placeholder: answers "not implemented yet".
+- Safety: the core checks the app's state before every send and the reply markers before saving; anything that goes wrong after pressing send is "uncertain" (exit code 5) and is never resent without `retry --force`; per-request attempt counter for tags; empty replies are failures.
+- Install: `install.sh`, `uninstall.sh`, `update.sh` (thin wrappers around `hand-it-off install-skill` and `update`), a Claude Code plugin marketplace, a Gemini CLI extension manifest, and `npx skills add`. See `docs/install.md`.
+- Docs: `docs/install.md`, `docs/cli.md`, `docs/support.md`, `docs/limitations.md`, `docs/adapters.md`, `SECURITY.md`, `AGENTS.md`, `RELEASING.md`, README in English and Korean.
+- MIT license.

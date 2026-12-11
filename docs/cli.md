@@ -1,0 +1,49 @@
+# Command reference
+
+```text
+hand-it-off check                          check the setup and show what to do (also: setup)
+hand-it-off init                           create the work folder
+hand-it-off open                           open the app's dedicated window if it is missing
+hand-it-off ask [id|-] [limit] [interval]  new + post + wait; the request comes on standard input
+hand-it-off new [id]                       save a request (standard input) and print its id
+hand-it-off post <id>                      send a saved request
+hand-it-off wait <id> [limit] [interval]   wait for the reply (defaults 1800 s, every 15 s)
+hand-it-off status                         list requests and their state
+hand-it-off retry <id> [--force]           move the last attempt aside so the id can be posted again
+hand-it-off prompt <id>                    print the message that post would type
+hand-it-off install-skill [options]        link the skill and the command (see install.md)
+hand-it-off update [--check]               fast-forward the checkout
+hand-it-off version
+```
+
+Every command takes `--app <app>` (default `HAND_IT_OFF_APP`, else `duet`). `wait` uses the app the id was sent to. Replies are saved to `~/.local/share/hand-it-off/outbox/<id>.md`.
+
+## Setup check
+
+`ask`, `post`, `open`, and `wait` (while a reply is pending) first check, in order: macOS, the app installed, the app running, Automation permission for System Events, Accessibility permission, the app's main window (signed in), window tabbing set to manual, the dedicated channel, and its window. If anything is missing, nothing is sent or read: the command prints only the missing steps, numbered, and exits 6. A full pass is remembered for `HAND_IT_OFF_PREFLIGHT_TTL` seconds (default 600) per version, app, and app settings; any failure or app error checks again. `check` always checks and shows every line.
+
+## Exit codes
+
+| Code | Meaning | Next |
+|---|---|---|
+| 0 | Reply saved | Use the printed result and file path |
+| 1 | The app said it could not do it | Tell the user the reason |
+| 2 | Error | Follow the printed next step |
+| 3 | Timeout | Files are kept; run `wait <id>` later |
+| 4 | Done marker without a result | `retry <id>`, then `post <id>` |
+| 5 | The send may have gone out (uncertain) | Do not send again until the user has checked the app window; `retry` then needs `--force` |
+| 6 | Setup needed | Nothing was sent; give the printed steps to the user, then run `check` |
+
+## Settings
+
+Environment variables win over `KEY=VALUE` lines in `~/.config/hand-it-off/config` (read, never executed; another path with `HAND_IT_OFF_CONFIG`).
+
+| Variable | Default |
+|---|---|
+| `HAND_IT_OFF_APP` | `duet` |
+| `HAND_IT_OFF_WORKDIR` | `~/.local/share/hand-it-off` |
+| `HAND_IT_OFF_BUSY_WAIT` | `300` seconds to wait while the app is frontmost |
+| `HAND_IT_OFF_PREFLIGHT_TTL` | `600` seconds a passed setup check is remembered |
+| `HAND_IT_OFF_DUET_CHANNEL` | `hand-it-off` |
+| `HAND_IT_OFF_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
+| `HAND_IT_OFF_OSA_TIMEOUT` | `30` seconds per AppleScript call |

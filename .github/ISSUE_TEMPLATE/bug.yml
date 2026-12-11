@@ -1,0 +1,40 @@
+name: Bug
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran, what you expected, and what you got. Remove anything private from the output.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: hand-it-off version
+      placeholder: output of `hand-it-off version`
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and UI language
+      placeholder: macOS 26.1, English
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Target app and version
+      placeholder: Claude Duet 1.2.3
+  - type: input
+    id: agent
+    attributes:
+      label: Coding agent
+      placeholder: Claude Code, Codex, Antigravity CLI, ...
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `hand-it-off check --app <app>`
+      render: text

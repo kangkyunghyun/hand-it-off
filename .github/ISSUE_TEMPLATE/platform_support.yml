@@ -1,0 +1,32 @@
+name: Platform support
+description: Ask for (or offer) support for another agent app or coding agent
+labels: [platform]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Target app (an app hand-it-off sends tasks to)
+        - Coding agent (an agent that runs the skill)
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name and link
+      placeholder: App or agent name, its website
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: For an app, its macOS bundle id and whether it has a conversation window you can open separately. For an agent, where it reads skills from (link to its docs).
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Help
+      options:
+        - label: I can test on my Mac
+        - label: I can write the adapter (see docs/adapters.md)

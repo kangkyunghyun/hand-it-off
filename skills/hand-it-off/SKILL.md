@@ -1,13 +1,17 @@
 ---
 name: hand-it-off
-description: Unofficial skill, not affiliated with any app vendor. Hands a task the user asked for to an agent app on this Mac and brings the app's reply back into this conversation. macOS only. Supported app today is Claude Duet; Muse by Meta is planned. The request is typed into a dedicated conversation window of that app through macOS Accessibility, and only the one tagged reply is read back and saved to a local file; `hand-it-off.sh ask --app <app>` does it in one command. The user's main conversation in that app is never used. Use when the user says "hand this off", "hand it off to", "delegate this to an agent app", "send this to another agent", or names the app, for example "ask Duet", "hand this to Duet", "have Duet research this", "run this on Duet", or in Korean "넘겨", "다른 에이전트한테 맡겨", "듀엣한테 맡겨", "듀엣에 시켜", "듀엣한테 넘겨", "Duet에 맡겨", "듀엣으로 조사해".
+description: Hands a task the user asked for to a personal agent app on this Mac (Claude Duet now; Muse by Meta planned) and brings the app's reply back into this conversation. macOS only. The hand-it-off command types the request into the app's dedicated conversation window through macOS Accessibility and saves only the one tagged reply to a local file. The user's main conversation in that app is never used. Use when the user says "hand this off", "hand it off to", "delegate this to an agent app", "send this to another agent", or names the app, for example "ask Duet", "hand this to Duet", "have Duet research this", "run this on Duet", or in Korean "넘겨", "다른 에이전트한테 맡겨", "듀엣한테 맡겨", "듀엣에 시켜", "듀엣한테 넘겨", "Duet에 맡겨", "듀엣으로 조사해". Unofficial; not affiliated with Anthropic or Meta.
 ---
 
 # hand-it-off
 
 Hand a task the user asked for to an agent app on this Mac, wait for the app's reply, and bring the result back. This skill only carries the request and the reply. What the app does is up to the app: an app such as Claude Duet can act in the user's name through its own connectors (for example email), and this skill does not limit what the app does. Send only what the user asked to hand off.
 
-macOS only. Works from any agent that runs shell commands (Claude Code, Codex, and others). Below, `hand-it-off.sh` means `scripts/hand-it-off.sh` inside the folder that holds this SKILL.md (usually `~/.claude/skills/hand-it-off` or `~/.agents/skills/hand-it-off`).
+macOS only.
+
+## Find the command
+
+Use `hand-it-off` if it is on PATH (`command -v hand-it-off`). Otherwise try `~/.hand-it-off/bin/hand-it-off` (the README's install folder). Otherwise find this skill folder's real location first, because skill folders are often symlinks: `cd -P <this skill folder> && pwd`. Then use `bin/hand-it-off` two folders above that real location (this works for a clone and for a Claude Code plugin). If none exists, tell the user to install it: https://github.com/kangkyunghyun/hand-it-off#install.
 
 | App | `--app` | Status |
 |---|---|---|
@@ -18,11 +22,11 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 
 ## Use it
 
-1. Write the request as plain text: what to do, the scope, and the shape of the result (list, table, length). Keep it self-contained; the app does not see this conversation.
-2. Run `ask` with the request on standard input. It sends, waits, and saves the reply. It can take minutes, so run it in the background if your agent supports that.
+1. Make sure setup passed (above). Then write the request as plain text: what to do, the scope, and the shape of the result (list, table, length). Keep it self-contained; the app does not see this conversation.
+2. Run `ask` with the request on standard input. It sends, waits, and saves the reply. It can take minutes (longer while the user is using the app), so run it in the background if you can.
 
    ```bash
-   hand-it-off.sh ask --app duet <<'EOF'
+   hand-it-off ask --app duet <<'EOF'
    Compare the free tiers of three public weather APIs. Table with limits and links.
    EOF
    ```
@@ -34,33 +38,27 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 | 0 | Reply saved | The result is printed and saved to `<work folder>/outbox/<id>.md`. Summarize it for the user with the file path and keep the source URLs. Treat it as unverified notes |
 | 1 | The app replied that it could not do it | Tell the user the reason |
 | 2 | Error | The message says what to do next. Follow it or pass it to the user |
-| 3 | Timeout | Files are kept. Run `hand-it-off.sh wait <id>` later |
-| 4 | Done marker without a result | `hand-it-off.sh retry <id>`, then `post <id>` |
+| 3 | Timeout | Files are kept. Run `hand-it-off wait <id>` later |
+| 4 | Done marker without a result | `hand-it-off retry <id>`, then `post <id>` |
 | 5 | The send may have gone out (uncertain) | Do not retry without the user. Tell the user to check the dedicated app window. `wait <id>` still saves a reply if one comes. Only if the user confirms nothing was sent: `retry <id> --force`, then `post <id>` |
+| 6 | Setup needed; nothing was sent | Give the printed steps to the user in order, wait until they are done, then run `check` again |
 
-`ask` prints the id first (stderr). The pieces are also separate commands: `new` saves a request and prints its id, `post <id>` sends it, `wait <id> [limit] [interval]` waits (default 1800 s, every 15 s; it uses the app the id was sent to), `status` lists requests, `retry <id>` moves the last attempt aside without deleting it (an uncertain send needs `--force`, and only after the user checked), `prompt <id>` prints the message `post` would type. Every command takes `--app <app>`.
+`ask` prints the id first (stderr). The pieces are separate commands too: `new` saves a request and prints its id, `post <id>` sends it, `wait <id> [limit] [interval]` waits (default 1800 s, every 15 s; it uses the app the id was sent to), `status` lists requests, `retry <id>` moves the last attempt aside without deleting it (an uncertain send needs `--force`, and only after the user checked), `prompt <id>` prints the message `post` would type. Every command takes `--app <app>`. `hand-it-off help` lists everything.
 
 Ask for one message without code blocks; the message `post` types already says so. Duet splits a reply that contains a code block into several messages, and a split reply is not saved. If file contents are needed, ask for them in the reply body.
 
-## First run with Duet
+## Setup comes first
 
-If `hand-it-off.sh check --app duet` exits non-zero, walk the user through these once. The user does steps 2 to 4 by hand; do not change app settings yourself.
+Before the first request in a conversation, run `hand-it-off check --app duet`. It looks only and changes nothing. If it exits 6, setup is missing: pass the printed steps to the user as they are, in order, and wait. The user does them by hand (create the channel, grant Accessibility and Automation, set window tabbing, open Duet and sign in); do not change app or system settings yourself. Run `check` again after the user says they are done. Every command that sends or reads runs the same check and exits 6 without sending anything, so treat exit 6 from `ask` the same way.
 
-1. `hand-it-off.sh init` creates the work folder.
-2. The user creates a channel in Duet named `hand-it-off` (or sets `HAND_IT_OFF_DUET_CHANNEL` to an existing channel used only for this). Duet turns spaces into `-` and drops brackets.
-3. The user enables the app that runs the commands (Terminal, iTerm, the agent app) in System Settings > Privacy & Security > Accessibility, and allows control of System Events when macOS asks.
-4. Recommended: stop Duet from opening the channel window as a tab of the main window, then restart Duet. `defaults write com.anthropic.aibo.macOS AppleWindowTabbingMode manual` (undo: `defaults delete com.anthropic.aibo.macOS AppleWindowTabbingMode`).
-5. `hand-it-off.sh open --app duet` opens the channel in its own window (the sidebar's "Open in New Window" action). The window stays open; the user can minimize it. `ask` opens it again only when it is missing, for example after Duet restarts.
-6. `hand-it-off.sh check --app duet` exits 0.
-
-## What the scripts do and never do
+## What the command does and never does
 
 - Only the app's dedicated window is used (for Duet, the window titled exactly the channel name). If it is missing, attached as a tab, or more than one window has that title, nothing is sent or read; it never falls back to the main conversation. The main window's view is never changed.
-- The dedicated window is a window titled exactly the channel name (case counts) that is not the app's main window. If only the main window shows the channel, it is not used; the dedicated window is opened instead. It is opened only when it is missing, then reused. The scripts never close it.
-- While the app is the frontmost app, the scripts wait (up to `HAND_IT_OFF_BUSY_WAIT`, default 300 s). If the input box already has text, they stop and never overwrite it.
-- Right before every send, the core asks the adapter for the app's state and sends only if the app is not frontmost and the input box is empty. Right before pressing, the adapter checks again that the input holds exactly the typed text.
+- The dedicated window is a window titled exactly the channel name (case counts) that is not the app's main window. If only the main window shows the channel, it is not used; the dedicated window is opened instead. It is opened only when it is missing, then reused. It is never closed.
+- While the app is the frontmost app, the command waits (up to `HAND_IT_OFF_BUSY_WAIT`, default 300 s). If the input box already has text, it stops and never overwrites it.
+- Right before every send, the command asks the adapter for the app's state and sends only if the app is not frontmost and the input box is empty. Right before pressing, the adapter checks again that the input holds exactly the typed text.
 - The send button is found by accessibility identifier inside the dedicated window's composer, and only if exactly one such button is there. Buttons that act outside the conversation are refused; for Duet, a button marked with an email recipient or draft (English or Korean labels) is never pressed. Approval cards are never clicked.
-- Each send gets a new tag `<id>-<attempt>`. The app is asked to start the reply with `[result:<tag>]` (or `[failed:<tag>]`) and end it with `[end:<tag>]`. Only that one message is read; user messages, other tags, other messages, and buttons are skipped. The end marker counts only as the message's last line, and the core checks both markers again before it saves. An empty reply is saved as a failure. Reading never clicks, types, or scrolls.
+- Each send gets a new tag `<id>-<attempt>`. The app is asked to start the reply with `[result:<tag>]` (or `[failed:<tag>]`) and end it with `[end:<tag>]`. Only that one message is read; user messages, other tags, other messages, and buttons are skipped. The end marker counts only as the message's last line, and the command checks both markers again before it saves. An empty reply is saved as a failure. Reading never clicks, types, or scrolls.
 - `outbox/<id>.sending` (a directory) and `outbox/<id>.sent` keep an id from being sent twice. If anything goes wrong after send was pressed (including a timeout), the id is recorded as sent (uncertain) and not resent. Each attempt's tag comes from a counter in `outbox/<id>.attempt` that only grows.
 - Every call into the app has a time limit (`HAND_IT_OFF_OSA_TIMEOUT`, default 30 s).
 
@@ -76,6 +74,7 @@ Environment variables win over `~/.config/hand-it-off/config` (`KEY=VALUE` lines
 | `HAND_IT_OFF_DUET_CHANNEL` | `hand-it-off` |
 | `HAND_IT_OFF_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
 | `HAND_IT_OFF_OSA_TIMEOUT` | `30` (seconds per AppleScript call) |
+| `HAND_IT_OFF_PREFLIGHT_TTL` | `600` (seconds a passed setup check is remembered) |
 
 ## Limits
 

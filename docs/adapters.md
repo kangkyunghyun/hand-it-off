@@ -1,14 +1,20 @@
 # Adapters
 
-`scripts/hand-it-off.sh` is app-neutral. Everything that depends on one agent app lives in an adapter:
-`skills/hand-it-off/adapters/<app>/adapter.sh`, an executable that the core calls once per step.
+`bin/hand-it-off` is app-neutral. Everything that depends on one agent app lives in an adapter:
+`adapters/<app>/adapter.sh`, an executable that the core calls once per step.
 `<app>` is lowercase letters, digits, and `-`; the user picks it with `--app <app>` or `HAND_IT_OFF_APP`.
 
 The core loads only adapters bundled in this repository: a real folder `adapters/<app>/` with a real,
 executable `adapter.sh` inside the checkout. It never loads an adapter from PATH, from a setting, from a
 user folder, or through a symlink. Adding an adapter therefore means a reviewed change to this repository.
 
+## How it works
+
+The user (or an agent) runs `hand-it-off ask --app <app>`. The core checks the app's setup (`preflight`), saves the request under `inbox/`, takes a reservation, opens the dedicated window (`open`), checks the app's state (`status`), types and sends the message (`send`), and then polls the reply (`read`) until it is complete. It checks the reply's markers itself and saves the body under `outbox/`.
+
 ## What the core does
+
+Before anything is sent or read, it runs `preflight` and stops with exit code 6 and the missing steps if any check fails. A full pass is cached for a short time (`HAND_IT_OFF_PREFLIGHT_TTL`) per version, app, and app settings.
 
 Request ids and per-attempt tags (`<id>-<attempt>`, from a counter in `outbox/<id>.attempt` that only
 grows), the work folder and state files (`inbox/`, `outbox/`, `.sending`, `.sent`, `.done`, `.failed`),
@@ -38,7 +44,7 @@ result code from the table below. Anything an adapter cannot do yet answers `err
 | `open` | make the dedicated conversation window ready, opening it only if it is missing, and reusing it otherwise. Never close it | `ready`, `opened`, `busy:<reason>`, `error:<code>` |
 | `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent`, `uncertain`, `busy:<reason>`, `error:<code>` |
 | `read <tag>` | read the one reply carrying this tag. Never click, type, or scroll | `waiting`, `waiting:<reason>`, `partial`, `reply` followed by the raw reply, `error:<code>` |
-| `check` | lines for `hand-it-off.sh check` | free text; exit 0 when ready, 1 otherwise |
+| `preflight` | look only; check everything the app needs, in order | one line per check: `ok <check>` or `fail <check> <the step a person takes>`; or `error:<code>`. Stop at a failure that later checks depend on |
 | `explain <code>` | one line telling the user what to do about `error:<code>` or `busy:<reason>` | free text |
 
 Result codes:
@@ -71,6 +77,7 @@ A new adapter is not merged without this checklist filled in and a record of a l
 request. Fake-`osascript` tests alone are not enough, because they cannot show what the real app does.
 
 - [ ] `tests/adapters.sh` passes (output format of every command).
+- [ ] `preflight` covers everything the app needs, in order, with one concrete step per failure, and never changes anything.
 - [ ] App tests with a fake `osascript` (like `tests/duet.sh`) cover every result code the adapter maps, including errors before and after pressing, and timeouts.
 - [ ] `status` reports `frontmost=` and `input=` from the real app.
 - [ ] The dedicated window: how it is found, what happens when it is missing, a tab, or ambiguous, and that the main window is never selected, scrolled, or closed.
