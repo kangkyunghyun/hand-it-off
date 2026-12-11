@@ -69,4 +69,5 @@ Environment variables win over `~/.config/hand-it-off/config` (`KEY=VALUE` lines
 
 - Tested on one Mac with Korean UI. English UI labels are accepted but untested.
 - If a long reply's start scrolls out of the channel window, reading reports `error:start-not-visible` and waits; split large results into several requests, or the user scrolls the window up and you run `wait <id>` again.
+- Link addresses are not readable from Duet's window, so the message asks Duet for plain-text URLs. If a result names sources without URLs, say so instead of guessing them.
 - Not supported yet: attachments, the connected-computer mode, and recurring Duet tasks.

@@ -42,6 +42,7 @@ grep -qF '[result:t1-1]' <<<"$p" && grep -qF '[end:t1-1]' <<<"$p" && grep -qF '[
 grep -q 'Summarize a public page' <<<"$p" || fail "body missing"; ok
 if grep -q '^id: t1' <<<"$p"; then fail "front matter in prompt"; fi; ok
 grep -q 'Do not use code blocks' <<<"$p" || fail "code block rule missing"; ok
+grep -q 'full plain-text URL' <<<"$p" || fail "plain URL rule missing"; ok
 
 # ask: new + post + wait; first read waits, the second returns the reply
 fake reply "open.applescript) echo already-open ;; send.applescript) cp \"\$1\" $tmp/typed; echo sent ;;
