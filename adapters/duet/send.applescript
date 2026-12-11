@@ -1,5 +1,5 @@
 -- Type a message into the dedicated Duet channel window and press that window's composer Send button.
--- Usage: osascript send.applescript <message file> <app bundle id> <channel name> <press marker file>
+-- Usage: osascript send.applescript <message file> <app bundle id> <channel name> <press marker file> [time limit]
 -- Only the window titled exactly <channel name> is used. If it is missing, nothing is sent anywhere else.
 -- Elements are found by accessibility identifier, not by visible text: input "chat-input", button "Send",
 -- message list "chat-collection-view". The message list and approval cards are never searched, so buttons
@@ -9,6 +9,10 @@
 -- Right before pressing, Duet must still not be frontmost and the input must hold exactly the typed text.
 -- The script writes "pressing" to <press marker file> before it presses. From then on every failure is
 -- "uncertain" (the message may have gone out); before that, failures are error:<reason> and nothing was sent.
+-- The caller stops the script after [time limit] seconds (default 30). Send is pressed only while at least 10 s
+-- (half the limit, for a short limit) are left, so the limit does not cut off the check after the press; with less
+-- time left the typed text is cleared and the answer is busy:slow (nothing pressed; the caller tries again).
+-- After pressing, the input must turn empty within 5 s; Duet can be slow to clear it while it is busy.
 -- Output: sent | uncertain | busy:<reason> | error:<reason>. If typed text could not be sent before pressing,
 -- the input is cleared again, but only while it still holds exactly our text.
 
@@ -203,6 +207,15 @@ on run argv
 	set appId to item 2 of argv
 	set chan to item 3 of argv
 	set markPath to item 4 of argv
+	set t0 to current date
+	set limit to 30
+	if (count of argv) > 4 then
+		try
+			set limit to (item 5 of argv) as integer
+		end try
+	end if
+	set spare to 10
+	if limit < 20 then set spare to limit div 2
 	set msg to read (POSIX file msgPath) as «class utf8»
 	tell application "System Events"
 		if not (exists (first application process whose bundle identifier is appId)) then return "error:app-not-running"
@@ -257,6 +270,11 @@ on run argv
 		return "error:send-not-button"
 	end if
 
+	-- press only with time to spare: a time limit hit after the press would leave the send uncertain
+	if ((current date) - t0) > (limit - spare) then
+		my clearOurs(t, msg)
+		return "busy:slow"
+	end if
 	-- last check right before pressing: nobody came to Duet, and the input holds exactly what we typed
 	tell application "System Events" to set fm to frontmost of p
 	if fm then
@@ -267,15 +285,16 @@ on run argv
 
 	do shell script "printf pressing > " & quoted form of markPath
 	try
-		tell application "System Events"
-			perform action "AXPress" of b
-			delay 1
+		tell application "System Events" to perform action "AXPress" of b
+		-- Duet empties the input once it takes the message; while it is busy that can take a few seconds
+		repeat 10 times
+			delay 0.5
 			-- read the input directly: a failed read must not look like an empty box
-			set leftText to value of attribute "AXValue" of t
-		end tell
-		if leftText is not missing value and (leftText as text) is not "" then return "uncertain"
+			tell application "System Events" to set leftText to value of attribute "AXValue" of t
+			if leftText is missing value or (leftText as text) is "" then return "sent"
+		end repeat
 	on error
 		return "uncertain"
 	end try
-	return "sent"
+	return "uncertain"
 end run

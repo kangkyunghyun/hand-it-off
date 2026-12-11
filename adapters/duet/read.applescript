@@ -8,8 +8,8 @@
 -- A Duet message starts with an element whose description (or value) begins with "Claude, " followed by the
 -- time and position; the following paragraphs of the same message have no description. If another message,
 -- a user bubble, another tag, or an unknown container appears before the end marker, nothing is returned.
--- The end marker counts only as the last line of an element, and only if nothing but buttons and UI labels
--- follows it inside the same message.
+-- The end marker counts only as the last line of an element (or as the last row of a table, where Markdown puts a
+-- line written right under a table), and only if nothing but buttons and UI labels follows it inside the same message.
 -- Buttons (copy, email draft send, and so on) are never read. Table headers and UI labels are filtered.
 -- Output: waiting | partial | error:<reason> | "reply", a newline, then the raw reply from the start marker
 -- line to the end marker line. The core checks the markers again and strips them.
@@ -247,17 +247,109 @@ on isMarker(v)
 	return l starts with "[result:" or l starts with "[failed:" or l starts with "[end:"
 end isMarker
 
-on isMessageStart(el)
-	return (my attr(el, "AXDescription")) starts with "Claude, " or (my attr(el, "AXValue")) starts with "Claude, " or (my attr(el, "AXIdentifier")) is "aibo-user-bubble"
+-- isEndRow: a table row whose cells are the end marker and nothing else ("| [end:<tag>] |  |")
+on isEndRow(row_, endMark)
+	set AppleScript's text item delimiters to "|"
+	set parts to text items of row_
+	set AppleScript's text item delimiters to ""
+	return my trimmed(parts as text) is endMark
+end isEndRow
+
+-- a record is one element of the message list: {role, ident, desc, val, tbl} (tbl: a table as Markdown rows)
+on isMessageStart(rec)
+	return (desc of rec) starts with "Claude, " or (val of rec) starts with "Claude, " or (ident of rec) is "aibo-user-bubble"
 end isMessageStart
+
+-- replyFrom: the reply for this tag from the message-list records in screen order. Looks at the records only,
+-- never at the app, so tests can call it with made-up records.
+on replyFrom(recs, tag)
+	set startOk to "[result:" & tag & "]"
+	set startFail to "[failed:" & tag & "]"
+	set endMark to "[end:" & tag & "]"
+	set n to count of recs
+
+	-- the same tag must start exactly one reply
+	set nStart to 0
+	set startAt to 0
+	repeat with j from 1 to n
+		set rec to item j of recs
+		if (ident of rec) is not "aibo-user-bubble" and (role of rec) is "AXStaticText" then
+			set l to my firstLine(val of rec)
+			if l is startOk or l is startFail then
+				set nStart to nStart + 1
+				set startAt to j
+			end if
+		end if
+	end repeat
+	if nStart > 1 then return "error:duplicate-tag"
+	if nStart is 0 then
+		-- only the end marker is visible: the start of the reply scrolled out of the accessibility tree
+		repeat with rec in recs
+			if (ident of rec) is not "aibo-user-bubble" and (my lastLine(val of rec)) is endMark then return "error:start-not-visible"
+		end repeat
+		return "waiting"
+	end if
+
+	set body to ""
+	set endAt to 0
+	repeat with j from startAt to n
+		set rec to item j of recs
+		set r to role of rec
+		set v to val of rec
+		if j > startAt then
+			if my isMessageStart(rec) then
+				if (ident of rec) is "aibo-user-bubble" then return "error:reply-boundary"
+				return "error:reply-split"
+			end if
+			if r is "AXStaticText" and my isMarker(v) and (my lastLine(v)) is not endMark then return "error:reply-boundary"
+		end if
+		if r is "AXButton" then
+			-- buttons are never read
+		else if r is "AXHeading" then
+			set body to body & linefeed & "## " & v & linefeed
+		else if r is "AXStaticText" then
+			if not my isTail(v) then set body to body & v & linefeed
+			if (my lastLine(v)) is endMark then
+				set endAt to j
+				exit repeat
+			end if
+		else if r is "AXScrollArea" then
+			set t to tbl of rec
+			if t contains endMark then
+				-- Markdown takes a line written right under a table into the table, so the end marker line can
+				-- come back as the table's last row. Only that exact row counts as the end; anywhere else it is an error.
+				set rows_ to paragraphs of my trimmed(t)
+				if (count of rows_) < 2 or not my isEndRow(item -1 of rows_, endMark) then return "error:reply-boundary"
+				set AppleScript's text item delimiters to linefeed
+				set t to (items 1 thru -2 of rows_) as text
+				set AppleScript's text item delimiters to ""
+				if t contains endMark then return "error:reply-boundary"
+				set body to body & linefeed & t & linefeed & linefeed & endMark & linefeed
+				set endAt to j
+				exit repeat
+			end if
+			if t is not "" then set body to body & linefeed & t & linefeed
+		else
+			-- an unknown container: the message boundary cannot be told, so stop
+			return "error:reply-boundary"
+		end if
+	end repeat
+	if endAt is 0 then return "partial"
+
+	-- the end marker must close its message: only buttons and UI labels may follow it inside that message
+	repeat with j from (endAt + 1) to n
+		set rec to item j of recs
+		if my isMessageStart(rec) then exit repeat
+		set v to my trimmed(val of rec)
+		if (role of rec) is not "AXButton" and v is not "" and not my isTail(v) then return "error:end-not-last"
+	end repeat
+	return "reply" & linefeed & body
+end replyFrom
 
 on run argv
 	set tag to item 1 of argv
 	set appId to item 2 of argv
 	set chan to item 3 of argv
-	set startOk to "[result:" & tag & "]"
-	set startFail to "[failed:" & tag & "]"
-	set endMark to "[end:" & tag & "]"
 	tell application "System Events"
 		if not (exists (first application process whose bundle identifier is appId)) then return "error:app-not-running"
 		set p to first application process whose bundle identifier is appId
@@ -290,72 +382,14 @@ on run argv
 			set items_ to (items 1 thru (i - 1) of items_) & {rec} & (items i thru -1 of items_)
 		end if
 	end repeat
-	set n to count of items_
 
-	-- the same tag must start exactly one reply
-	set nStart to 0
-	set startAt to 0
-	repeat with j from 1 to n
-		set el to el of item j of items_
-		if (my attr(el, "AXIdentifier")) is not "aibo-user-bubble" and (my attr(el, "AXRole")) is "AXStaticText" then
-			set l to my firstLine(my attr(el, "AXValue"))
-			if l is startOk or l is startFail then
-				set nStart to nStart + 1
-				set startAt to j
-			end if
-		end if
-	end repeat
-	if nStart > 1 then return "error:duplicate-tag"
-	if nStart is 0 then
-		-- only the end marker is visible: the start of the reply scrolled out of the accessibility tree
-		repeat with rec in items_
-			set el to el of rec
-			if (my attr(el, "AXIdentifier")) is not "aibo-user-bubble" and (my lastLine(my attr(el, "AXValue"))) is endMark then return "error:start-not-visible"
-		end repeat
-		return "waiting"
-	end if
-
-	set body to ""
-	set endAt to 0
-	repeat with j from startAt to n
-		set el to el of item j of items_
+	set recs to {}
+	repeat with it_ in items_
+		set el to el of it_
 		set r to my attr(el, "AXRole")
-		set v to my attr(el, "AXValue")
-		if j > startAt then
-			if my isMessageStart(el) then
-				if (my attr(el, "AXIdentifier")) is "aibo-user-bubble" then return "error:reply-boundary"
-				return "error:reply-split"
-			end if
-			if r is "AXStaticText" and my isMarker(v) and (my lastLine(v)) is not endMark then return "error:reply-boundary"
-		end if
-		if r is "AXButton" then
-			-- buttons are never read
-		else if r is "AXHeading" then
-			set body to body & linefeed & "## " & v & linefeed
-		else if r is "AXStaticText" then
-			if not my isTail(v) then set body to body & v & linefeed
-			if (my lastLine(v)) is endMark then
-				set endAt to j
-				exit repeat
-			end if
-		else if r is "AXScrollArea" then
-			set t to my tableText(el)
-			if t contains endMark then return "error:reply-boundary"
-			if t is not "" then set body to body & linefeed & t & linefeed
-		else
-			-- an unknown container: the message boundary cannot be told, so stop
-			return "error:reply-boundary"
-		end if
+		set t to ""
+		if r is "AXScrollArea" then set t to my tableText(el)
+		set end of recs to {role:r, ident:my attr(el, "AXIdentifier"), desc:my attr(el, "AXDescription"), val:my attr(el, "AXValue"), tbl:t}
 	end repeat
-	if endAt is 0 then return "partial"
-
-	-- the end marker must close the message: only buttons and UI labels may follow it inside the message
-	repeat with j from (endAt + 1) to n
-		set el to el of item j of items_
-		if my isMessageStart(el) then exit repeat
-		set r to my attr(el, "AXRole")
-		set v to my trimmed(my attr(el, "AXValue"))
-		if r is not "AXButton" and v is not "" and not my isTail(v) then return "error:end-not-last"
-	end repeat
-	return "reply" & linefeed & body
+	return my replyFrom(recs, tag)
 end run

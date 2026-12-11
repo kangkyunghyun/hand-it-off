@@ -80,7 +80,7 @@ check_markers() { # check_markers <id> <printf body after "reply\n"> <expect: ok
   fake "read) printf 'reply\n$2' \"\$2\" \"\$2\" \"\$2\" ;;"
   run ask "$1" 3 1 <<<"x"
   if [ "$3" = ok ]; then [ "$code" = 0 ] || fail "$1 should pass: $out"
-  else [ "$code" = 2 ] && [ ! -e "$W/outbox/$1.md" ] && grep -q "marker check" <<<"$out" || fail "$1 should fail the marker check: $code $out"; fi
+  else [ "$code" = 7 ] && [ ! -e "$W/outbox/$1.md" ] && grep -q "marker check" <<<"$out" || fail "$1 should fail the marker check: $code $out"; fi
 }
 check_markers m1 '[result:%s]\nbody\nsee [end:%s] inline\n[end:%s]\n' ok          # an inline end marker is just text
 check_markers m2 '[result:%s]\nbody\n[end:%s]\nmore after the end\n' bad    # the end marker must be the last line
@@ -97,7 +97,7 @@ fake "read) echo waiting:start-not-visible ;;"
 run ask a6 2 1 <<<"x"; [ "$code" = 3 ] && grep -q 'last read waiting:start-not-visible' <<<"$out" || fail "waiting reason: $out"; ok
 # the old "done" read answer is not accepted
 fake "read) printf 'done\nsomething\n' ;;"
-run ask a8 3 1 <<<"x"; [ "$code" = 2 ] && [ ! -e "$W/outbox/a8.md" ] || fail "old read format accepted"; ok
+run ask a8 3 1 <<<"x"; [ "$code" = 7 ] && [ ! -e "$W/outbox/a8.md" ] || fail "old read format accepted"; ok
 
 # a send error (nothing pressed): exit 2, request kept, reservation released, next step and hint printed
 fake "send) echo error:send-button-not-found ;;"
@@ -117,7 +117,7 @@ for r in uncertain 'garbage' ''; do
   fake "send) echo '$r' ;;"
   id="u$pass"; echo x | "$h" new "$id" >/dev/null
   run post "$id"
-  [ "$code" = 5 ] && grep -q '^uncertain=1$' "$W/outbox/$id.sent" && grep -q 'may or may not have gone out' <<<"$out" && grep -q 'Do not send it again until the user has checked' <<<"$out" || fail "send answer '$r' should be uncertain (exit 5): $code $out"
+  [ "$code" = 5 ] && grep -q '^uncertain=1$' "$W/outbox/$id.sent" && grep -q 'may or may not have gone out' <<<"$out" && grep -q 'Do not send it again' <<<"$out" && grep -q "wait $id 300" <<<"$out" || fail "send answer '$r' should be uncertain (exit 5): $code $out"
   run post "$id"; [ "$code" = 2 ] || fail "uncertain resent"
   ok
 done
@@ -174,10 +174,19 @@ grep -q '^tag=r1-3$' "$W/outbox/r1.sent" && [ -f "$W/outbox/r1.sent.attempt-2" ]
 if grep -qE 'read r1-[12]$' "$tmp/calls"; then fail "read an old tag"; fi; ok
 echo 'x' > "$W/outbox/r1.attempt"; run prompt r1; [ "$code" = 2 ] || fail "bad attempt file accepted"; echo 3 > "$W/outbox/r1.attempt"; ok
 
-# read errors stop without saving and say how to send again
+# a read error after the send: exit 7, nothing saved, the id stays sent, and the message points to wait and the
+# user, never to sending the request again (the app already did the work)
 fake "read) echo error:end-not-last ;;"
 run ask s9 5 1 <<<"x"
-[ "$code" = 2 ] && [ ! -e "$W/outbox/s9.md" ] && grep -q 'next step for error:end-not-last' <<<"$out" && grep -q 'retry s9' <<<"$out" || fail "read error: $code $out"; ok
+[ "$code" = 7 ] && [ ! -e "$W/outbox/s9.md" ] && [ "$("$h" status | grep '^s9 ')" = "s9 sent fake" ] || fail "read error: $code $out"; ok
+grep -q 'next step for error:end-not-last' <<<"$out" && grep -q 'already sent' <<<"$out" && grep -q 'Do not post it again' <<<"$out" && grep -q 'wait s9' <<<"$out" || fail "read error message: $out"; ok
+if grep -qE 'retry s9|post s9' <<<"$out"; then fail "a read error should not suggest sending again: $out"; fi; ok
+run wait s9 2 1; [ "$code" = 7 ] || fail "wait after a read error: $code $out"; ok
+fake ''
+run wait s9 2 1; [ "$code" = 3 ] || fail "wait again once the reply is readable: $code $out"; ok
+# an app error while reading (for example the window closed) is exit 7 too: the request is already out
+fake "read) echo error:channel-window-not-found ;;"
+run ask s8 5 1 <<<"x"; [ "$code" = 7 ] && grep -q 'wait s8' <<<"$out" || fail "app error while reading: $code $out"; ok
 fake ''
 
 # only bundled adapters: no setting, symlink, or odd name can load another one

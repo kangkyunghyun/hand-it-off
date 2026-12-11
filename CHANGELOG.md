@@ -4,6 +4,20 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 When you change README.md, change README.ko.md in the same commit (see AGENTS.md).
 
+## Unreleased
+
+### Fixed
+
+- Duet: a reply that ends with a table was not saved. Duet's Markdown takes the end marker line written right under a table into the table, as its last row, and the reader rejected an end marker inside a table. A last row holding only the end marker now counts as the end; anywhere else in a table it is still an error. The message also asks for an empty line before the end marker.
+- Duet: the explanation for `reply-boundary` no longer says Duet split the reply, which it had not.
+- A reply that could not be read or saved after the request went out now exits with code 7 and says not to send the request again (it used to exit 2 and suggest `retry` and `post`, which made the app do the same work twice). The skill's exit code table, `docs/cli.md`, `GEMINI.md`, and the AGENTS.md snippet list code 7.
+- Duet: fewer false "uncertain" sends. After pressing Send the adapter waits up to 5 s for the input to clear (it was 1 s), and it presses only with at least 10 s of the AppleScript time limit left, so the limit no longer stops the script right after a press. With less time left nothing is pressed and the core tries again (`busy:slow`).
+- After an uncertain send (exit 5), the message suggests `wait <id> 300`, which only reads, before asking the user to check the window.
+
+### Added
+
+- `tests/duet-read.sh`: tests the Duet reader's boundary rules with made-up message-list elements (macOS only).
+
 ## 0.1.0 (2026-12-11)
 
 First public version.

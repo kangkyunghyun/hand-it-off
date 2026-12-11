@@ -251,9 +251,19 @@ post() { # post <id>: send inbox/<id>.md through the selected app
       # Record it as sent so it is never sent again by accident; keep the id reserved.
       record_sent "$id" "$tag" uncertain
       echo "$NAME: the send for $id may or may not have gone out ($APP answered ${r:-nothing})." >&2
-      echo "$NAME: Do not send it again until the user has checked the dedicated $APP window. If a reply comes, wait $id saves it. Only if the user confirms it was not sent: clear the input, then retry $id --force and post $id." >&2
+      echo "$NAME: Do not send it again. Run $NAME wait $id 300 (it only reads): if the reply comes, it went out and is saved. Otherwise ask the user to check the dedicated $APP window. Only if the user confirms it was not sent: clear the input, then retry $id --force and post $id." >&2
       exit 5 ;;
   esac
+}
+
+# read_fail <id> <message>: the request went out, but its reply could not be read or saved. Exit 7. Sending the
+# request again would make the app do the same work twice, so the next steps are wait and the user, never post.
+read_fail() {
+  forget_preflight
+  echo "$NAME: $2" >&2
+  echo "$NAME: $1 was already sent, so $APP has the request. Do not post it again: that makes $APP do the work twice." >&2
+  echo "$NAME: If the message above names a fix, do it, then run: $NAME wait $1. Otherwise the reply stays in the dedicated $APP window; show it to the user, and send a new request only if the user asks." >&2
+  exit 7
 }
 
 last_read=""
@@ -262,11 +272,10 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   tag=$(sent_field "$id" tag); [ -n "$tag" ] || tag=$id
   r=$(adapter read "$tag")
   head=${r%%$'\n'*}; last_read=$head
-  hint="files are kept. To send again: $NAME retry $id, then $NAME post $id"
   case $head in
     reply) ;;
     waiting|waiting:*|partial) return 1 ;;
-    *) explain "$head" ;;
+    *) local m; m=$(adapter explain "$head" | head -n 1); read_fail "$id" "${m:-the $APP adapter returned $head}" ;;
   esac
   # The core checks the markers again instead of trusting the adapter: the first non-blank line is exactly
   # this attempt's start marker, the last non-blank line is exactly its end marker, and no marker of this tag
@@ -286,7 +295,7 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
     }' "$tmp")
   case $verdict in
     done*|failed*) ;;
-    *) die "the reply for $tag failed the core's marker check ($verdict), so nothing was saved. The adapter returned text that does not start with the start marker and end with the end marker line." ;;
+    *) read_fail "$id" "the reply for $tag failed the core's marker check ($verdict), so nothing was saved. The adapter returned text that does not start with the start marker and end with the end marker line." ;;
   esac
   local kind from to
   read -r kind from to <<<"$verdict"
@@ -302,7 +311,7 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   fi
 }
 
-wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done marker without result
+wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done marker without result, 7 reply unreadable
   local id=$1 limit=${2:-1800} every=${3:-15} start left app
   valid_id "$id"; start=$(date +%s)
   app=$(sent_field "$id" app); [ -z "$app" ] || use_app "$app"   # read from the app it was sent to
@@ -465,7 +474,8 @@ $NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; n
 Every command takes --app <app> (default: ${VAR}_APP, else duet). wait uses the app the id was sent to.
 Exit codes for ask, post, and wait: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout,
 4 done marker without result, 5 the send may have gone out (uncertain): never send again without the user checking the app first,
-6 setup needed: nothing was sent; give the printed steps to the user, then run check.
+6 setup needed: nothing was sent; give the printed steps to the user, then run check,
+7 sent, but the reply could not be read or saved: never post it again; follow the message, run wait, or ask the user.
 Work folder: $WORKDIR
 Apps:
 EOF

@@ -21,6 +21,8 @@ jobs:
         run: bash tests/adapters.sh
       - name: duet adapter
         run: bash tests/duet.sh
+      - name: duet reader (macOS only; skipped here)
+        run: bash tests/duet-read.sh
       - name: install
         run: bash tests/install.sh
   release:

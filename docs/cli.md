@@ -31,8 +31,9 @@ Every command takes `--app <app>` (default `HAND_IT_OFF_APP`, else `duet`). `wai
 | 2 | Error | Follow the printed next step |
 | 3 | Timeout | Files are kept; run `wait <id>` later |
 | 4 | Done marker without a result | `retry <id>`, then `post <id>` |
-| 5 | The send may have gone out (uncertain) | Do not send again until the user has checked the app window; `retry` then needs `--force` |
+| 5 | The send may have gone out (uncertain) | Do not send again. `wait <id> 300` only reads: if the reply comes, it went out. Otherwise the user checks the app window; `retry` then needs `--force` |
 | 6 | Setup needed | Nothing was sent; give the printed steps to the user, then run `check` |
+| 7 | Sent, but the reply could not be read or saved | Never post it again (the app already has it). Follow the printed fix and run `wait <id>`, or tell the user the reply is in the app window |
 
 ## Settings
 

@@ -40,12 +40,15 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 | 2 | Error | The message says what to do next. Follow it or pass it to the user |
 | 3 | Timeout | Files are kept. Run `hand-it-off wait <id>` later |
 | 4 | Done marker without a result | `hand-it-off retry <id>`, then `post <id>` |
-| 5 | The send may have gone out (uncertain) | Do not retry without the user. Tell the user to check the dedicated app window. `wait <id>` still saves a reply if one comes. Only if the user confirms nothing was sent: `retry <id> --force`, then `post <id>` |
+| 5 | The send may have gone out (uncertain) | Do not send again. Run `hand-it-off wait <id> 300` (it only reads): if the reply comes, the send went out and the reply is saved. If it times out, tell the user to check the dedicated app window. Only if the user confirms nothing was sent: `retry <id> --force`, then `post <id>` |
 | 6 | Setup needed; nothing was sent | Give the printed steps to the user in order, wait until they are done, then run `check` again |
+| 7 | The request went out, but its reply could not be read or saved | Never post it again on your own: the app already has the request, and sending it again makes it do the work twice. If the message names a fix (for example a closed window), do it, then run `hand-it-off wait <id>`. Otherwise tell the user the reply is in the dedicated app window, and send a new request only if the user asks |
 
 `ask` prints the id first (stderr). The pieces are separate commands too: `new` saves a request and prints its id, `post <id>` sends it, `wait <id> [limit] [interval]` waits (default 1800 s, every 15 s; it uses the app the id was sent to), `status` lists requests, `retry <id>` moves the last attempt aside without deleting it (an uncertain send needs `--force`, and only after the user checked), `prompt <id>` prints the message `post` would type. Every command takes `--app <app>`. `hand-it-off help` lists everything.
 
-Ask for one message without code blocks; the message `post` types already says so. Duet splits a reply that contains a code block into several messages, and a split reply is not saved. If file contents are needed, ask for them in the reply body.
+Ask for one message without code blocks; the message `post` types already says so. Duet splits a reply that contains a code block into several messages, and a split reply is not saved. If file contents are needed, ask for them in the reply body. Tables are fine.
+
+Run `retry` and `post` again only when nothing went out (exit 2 from sending, 4, or 5 after the user checked). After exit 7 the request already went out.
 
 ## Setup comes first
 
