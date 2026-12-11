@@ -1,4 +1,4 @@
-hand-it-off: Hand tasks from your coding agent to personal agent apps (Claude Duet now, more later). Unofficial, not affiliated with Anthropic or Meta.
+hand-it-off: 코딩 에이전트가 하던 일을 Claude Duet 같은 개인 에이전트 앱에 넘겨 줍니다.
 
 <!-- 히어로 이미지와 데모 GIF 자리 -->
 > 데모 준비 중입니다.
