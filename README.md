@@ -1,4 +1,6 @@
-hand-it-off: Hand tasks from your coding agent to personal agent apps (Claude Duet now, more later). Unofficial, not affiliated with Anthropic or Meta.
+hand-it-off: Hand tasks from your coding agent to personal agent apps like Claude Duet.
+
+![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)
 
 <!-- Hero image and demo GIF go here. -->
 > Demo coming.
