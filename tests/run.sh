@@ -66,6 +66,16 @@ grep -q '^fake read a1-1$' "$tmp/calls" || fail "read arguments"; ok
 grep -E '^fake (open|status|send)' "$tmp/calls" | head -n 3 | tr '\n' ' ' | grep -q '^fake open fake status fake send' || fail "open, status, send order: $(cat "$tmp/calls")"; ok
 fake ''
 
+# the adapter may add tab-separated key=value fields to the reply line; the core keeps them, with the size of the
+# saved result, in outbox/<id>.read, written before .done
+fake "read) printf 'reply\tmessages=3\tmessage=Claude, 1 of 3\tmessage=Claude, 3 of 3\n[result:%s]\nl\xc3\xa9ger\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
+run ask rf1 5 1 <<<"x"
+[ "$code" = 0 ] && [ "$(cat "$W/outbox/rf1.md")" = léger ] || fail "reply with fields: $code $out"; ok
+[ "$(cat "$W/outbox/rf1.read")" = "$(printf 'messages=3\nmessage=Claude, 1 of 3\nmessage=Claude, 3 of 3\nchars=5\nlines=1')" ] || fail "read record: $(cat "$W/outbox/rf1.read")"; ok
+[ ! "$W/outbox/rf1.done" -ot "$W/outbox/rf1.read" ] || fail "read record after .done"; ok
+fake "read) printf 'reply\n[result:%s]\nplain\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
+run ask rf2 5 1 <<<"x"; [ "$code" = 0 ] && [ "$(cat "$W/outbox/rf2.read")" = "$(printf 'chars=5\nlines=1')" ] || fail "read record without fields: $(cat "$W/outbox/rf2.read")"; ok
+
 # the app reports failure: .failed and exit 1
 fake "read) printf 'reply\n[failed:%s]\nCannot do this\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
 run ask a3 5 1 <<<"x"; [ "$code" = 1 ] && grep -q 'Cannot do this' "$W/outbox/a3.failed" || fail "failed reply: $code"; ok

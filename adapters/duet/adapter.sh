@@ -48,7 +48,7 @@ code() { # map the AppleScript output (first line) to an interface result code
     ambiguous) echo error:ambiguous-window ;;
     unknown) echo error:window-state-unknown ;;
     error:start-not-visible) echo waiting:start-not-visible ;;
-    opened|not-open|sent|uncertain|uncertain:*|waiting|partial|error:*) echo "$1" ;;
+    opened|not-open|sent|uncertain|uncertain:*|waiting|waiting:*|partial|error:*) echo "$1" ;;
     *) echo "error:unexpected" ;;
   esac
 }
@@ -79,11 +79,35 @@ case $cmd in
     # for sent, pass on what showed that it went out (by=input-cleared or by=new-message), for the record
     [ "$c" != sent ] || printf '%s\n' "$r" | grep -E '^by=[a-z-]+$' | head -n 1 || true ;;
   read)
-    r=$(osa read.applescript "${1:?read <tag>}" "$APP_ID" "$CHANNEL")
+    tag=${1:?read <tag>}
+    r=$(osa read.applescript "$tag" "$APP_ID" "$CHANNEL")
     head=${r%%$'\n'*}
+    if [ "$head" = error:start-not-visible ] || [ "$head" = error:off-screen ]; then
+      # The reply does not fit on screen. collect.js scrolls the dedicated window's list (never the main window)
+      # from its start to its end, collects what it saw, and scrolls back to the bottom; the reader then reads the
+      # saved records. It keeps a few seconds of its time for scrolling back.
+      # Scrolling through a long reply takes a while, so it gets twice the time limit.
+      recs=$(mktemp); trap 'rm -f "$recs"' EXIT
+      c=$(TIMEOUT=$((TIMEOUT * 2)) osa collect.js "$tag" "$APP_ID" "$CHANNEL" "$((TIMEOUT * 2 - 10))")
+      head=${c%%$'\n'*}
+      case $head in
+        records$'\t'*)
+          steps=${head#*steps=}
+          printf '%s\n' "$c" | sed 1d > "$recs"
+          r=$(osa read.applescript "$tag" "$APP_ID" "$CHANNEL" "$recs")
+          head=${r%%$'\n'*}
+          # keep how many scroll steps it took, for the record
+          case $head in reply|reply$'\t'*) r="$head"$'\t'"scroll-steps=$steps"$'\n'"${r#*$'\n'}"; head=reply ;; esac ;;
+      esac
+    fi
     case $head in
-      reply) printf '%s\n' "$r" ;;   # the raw reply follows on the next lines
-      *) code "$head" ;;
+      reply|reply$'\t'*) printf '%s\n' "$r" ;;   # the raw reply follows on the next lines
+      *)
+        c=$(code "$head")
+        # -1719 also comes when an element vanishes while Duet is still writing. Only if Accessibility is really
+        # missing is it a permission problem; otherwise the next poll reads again.
+        if [ "$c" = error:accessibility ] && [ "$(osa collect.js --trusted | head -n 1)" = trusted ]; then c=waiting:read-interrupted; fi
+        echo "$c" ;;
     esac ;;
   preflight)
     # Everything Duet needs before anything is typed, in order. One line per check: "ok <check>" or
@@ -135,7 +159,7 @@ case $cmd in
         messages-not-found) echo "the message list was not found in \"$CHANNEL\", so the reply could not be read. $sent Make sure the window shows the conversation, then wait for the reply." ;;
         timeout) echo "reading the \"$CHANNEL\" window did not finish within ${TIMEOUT}s. $sent Check that Duet responds, then wait for the reply." ;;
         unexpected) echo "the Duet reader returned something unexpected. $sent Look at the \"$CHANNEL\" window; the reply is there." ;;
-        *) "$0" explain "$1" ;;   # reply-split, reply-boundary, duplicate-tag, end-not-last: written for reading already
+        *) "$0" explain "$1" ;;   # reply-split, reply-boundary, duplicate-tag, end-not-last, reply-gap, ...: written for reading already
       esac
       exit 0
     fi
@@ -166,6 +190,9 @@ case $cmd in
       end-not-last) echo "Duet wrote more after the end marker line, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
       reply-split) echo "Duet's reply runs over more than one message (Duet splits replies with code blocks), so it was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
       reply-boundary) echo "a message from someone else, another request's marker, or an element that cannot be read came between the reply's start and end markers, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
+      reply-gap) echo "the reply's start is above the visible part of the \"$CHANNEL\" window, and scrolling up to it could not show every part in between, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
+      reply-too-long) echo "scrolling up to the start of the reply in the \"$CHANNEL\" window did not finish within the ${TIMEOUT}s time limit, so the reply was not saved. Duet did answer: the reply is in that window. A higher HAND_IT_OFF_OSA_TIMEOUT gives the reader more time; then wait for the reply again." ;;
+      scroll-failed) echo "the message list in the \"$CHANNEL\" window could not be scrolled up to the start of the reply, so the reply was not saved. Duet did answer: the reply is in that window." ;;
       duplicate-tag) echo "two replies in the \"$CHANNEL\" window start with the same marker, so neither was saved. Duet did answer: look at the replies in that window." ;;
       unexpected) echo "the Duet scripts returned something unexpected. Look at the Duet window and run again." ;;
       *) echo "" ;;

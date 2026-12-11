@@ -43,7 +43,7 @@ result code from the table below. Anything an adapter cannot do yet answers `err
 | `status` | look only; change nothing | `ready` followed by `frontmost=yes\|no` and `input=empty\|text\|unknown` lines; or `not-open`, `error:<code>` |
 | `open` | make the dedicated conversation window ready, opening it only if it is missing, and reusing it otherwise. Never close it | `ready`, `opened`, `busy:<reason>`, `error:<code>` |
 | `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent` (optionally followed by a `by=<what showed it went out>` line, kept in `outbox/<id>.sent`), `uncertain[:<reason>]`, `busy:<reason>`, `error:<code>` |
-| `read <tag>` | read the one reply carrying this tag. Never click, type, or scroll | `waiting`, `waiting:<reason>`, `partial`, `reply` followed by the raw reply, `error:<code>` |
+| `read <tag>` | read the one reply carrying this tag. Never click or type. Scroll only the dedicated window's message list, only when the reply does not fit on screen and the app is not frontmost, and put it back at the bottom afterwards | `waiting`, `waiting:<reason>`, `partial`, `reply` (optionally followed on the same line by tab-separated `key=value` fields) followed by the raw reply, `error:<code>` |
 | `preflight` | look only; check everything the app needs, in order | one line per check: `ok <check>` or `fail <check> <the step a person takes>`; or `error:<code>`. Stop at a failure that later checks depend on |
 | `explain <code> [read]` | one line telling the user what to do about `error:<code>` or `busy:<reason>`. With `read`, the error came while reading a request that was already sent: never say nothing was sent, and never ask to send again | free text |
 
@@ -56,7 +56,7 @@ Result codes:
 - `error:<code>` from `send`: **only before the send button was pressed**. The core releases the reservation, so the same id can be posted again.
 - `uncertain` or `uncertain:<reason>`: the send button was pressed (or pressing was attempted), and then anything went wrong, including a timeout or a crash. The message may have gone out. The reason is for the log. The core records the id as sent with `uncertain=1` and the answer, exits with code 5, shows it in `status`, and refuses `retry` without `--force`.
 - `waiting`, `waiting:<reason>`, `partial`: no complete reply yet; the core keeps polling.
-- `reply` then the raw reply on the following lines, from the start marker line (`[result:<tag>]` or `[failed:<tag>]`) to the end marker line (`[end:<tag>]`). The end marker counts only as a line of its own that closes the message.
+- `reply` then the raw reply on the following lines, from the start marker line (`[result:<tag>]` or `[failed:<tag>]`) to the end marker line (`[end:<tag>]`). The end marker counts only as a line of its own that closes the message. The `reply` line may carry tab-separated `key=value` fields about the read (Duet: `messages=<n>`, one `message=<header>` per message joined, `scroll-steps=<n>`); the core keeps them, with the result's size (`chars=`, `lines=`), in `outbox/<id>.read`.
 - `error:<code>`: stop. The core prints `explain <code>` and exits 2 (from `read` it prints `explain <code> read`: exit 7, because the request already went out and must not be sent again). The core never retries an error.
 
 ## Files
@@ -82,7 +82,7 @@ A reply without these lines is saved as before.
 - Right before pressing, check again that the app is not frontmost and that the input holds exactly the typed text. If not, do not press.
 - Mark the moment of pressing, so that every failure after it becomes `uncertain`, never `error:<code>`.
 - Give every call into the app a time limit; on the limit, stop the call and answer `error:timeout` (or `uncertain` after pressing). Press only with time to spare, so the limit does not cut off the check after the press, and give the app a few seconds to take the message before answering `uncertain`. Look for positive signs that it went out (for Duet: the input is empty again, found afresh, or a new user message with the request's tag shows up, counted against a baseline taken right before the press, so an older message with the same marker never counts) rather than one read of an element the app may have rebuilt.
-- In `read`, return only the one reply that starts with the start marker for this tag and ends with the end marker line, inside one message. If the reply is split, mixed with other messages, the end marker is not the last line, or the tag appears twice, answer an error instead of a partial result. An error from `read` never asks to send the request again: it already went out.
+- In `read`, return only the one reply that starts with the start marker for this tag and ends with the end marker line. If the app splits one reply into several messages (Duet puts each code block, and sometimes each table or file section, into a message of its own), join the app's consecutive messages in order. If a message from someone else, another tag's marker (including another attempt of the same request), or an element whose boundary cannot be told comes between the markers, the end marker is not the last line, or the tag appears twice, answer an error instead of a partial result. If the reply does not fit on screen, scroll only the dedicated window's message list, take only what was on screen, and answer an error unless everything between the markers was seen. An error from `read` never asks to send the request again: it already went out.
 - If text was typed but could not be sent, clear the input again, but only while it still holds exactly the typed text.
 
 ## Merging a new adapter
@@ -97,7 +97,7 @@ request. Fake-`osascript` tests alone are not enough, because they cannot show w
 - [ ] The dedicated window: how it is found, what happens when it is missing, a tab, or ambiguous, and that the main window is never selected, scrolled, or closed.
 - [ ] The send button: the identifier used, and which buttons are refused (anything that acts outside the conversation).
 - [ ] The press marker and the `uncertain` path.
-- [ ] `read`: how one message's boundary is told apart, and that the end marker must be its last line.
+- [ ] `read`: how the reply's messages are told apart from other messages and joined, how a reply that does not fit on screen is read, and that the end marker must be its last line.
 - [ ] A live run on a real Mac: app version, macOS version and UI language, one request sent and its reply saved, the time it took, and what the user's main window looked like before and after.
 
 ## Adding an app

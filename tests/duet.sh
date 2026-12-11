@@ -35,7 +35,7 @@ for m in "open.applescript|already-open|open|ready" "open.applescript|opened|ope
          "send.applescript|osascript에 보조 접근이 허용되지 않습니다. (-25211)|send|error:accessibility" \
          "send.applescript|Not authorized to send Apple events to System Events. (-1743)|send|error:automation" \
          "send.applescript|something odd|send|error:unexpected" \
-         "read.applescript|waiting|read|waiting" "read.applescript|partial|read|partial" "read.applescript|error:start-not-visible|read|waiting:start-not-visible" \
+         "read.applescript|waiting|read|waiting" "read.applescript|partial|read|partial" \
          "read.applescript|error:reply-split|read|error:reply-split"; do
   IFS='|' read -r script raw cmd want <<<"$m"
   osa "$script) echo \"$raw\" ;;"
@@ -88,18 +88,51 @@ osa "open.applescript) printf 'tabbed\nfrontmost=no\n' ;;"
 # read passes the raw reply through
 osa "read.applescript) printf 'reply\n[result:t-1]\nline one\n[end:t-1]\n' ;;"
 [ "$("$a" read t-1)" = "$(printf 'reply\n[result:t-1]\nline one\n[end:t-1]')" ] || fail "read body"; ok
+# a reply whose start is above the visible part: read asks collect.js to scroll the dedicated window and collect the
+# elements, then reads them from the saved records (fourth argument), and passes on how many scroll steps it took
+osa "read.applescript) if [ \$# -gt 3 ]; then cp \"\$4\" $tmp/records; printf 'reply\\tmessages=2\\tmessage=Claude, 1\\tmessage=Claude, 2\\n[result:t-1]\\nlong\\n[end:t-1]\\n'; else echo error:start-not-visible; fi ;;
+collect.js) echo \"\$*\" > $tmp/collect-args; printf 'records\\tsteps=3\\nAXStaticText\\t\\tClaude, 1\\t[result:t-1]\\t\\t\\n' ;;"
+: > "$tmp/calls"; got=$("$a" read t-1)
+[ "$(head -n 1 <<<"$got")" = $'reply\tmessages=2\tmessage=Claude, 1\tmessage=Claude, 2\tscroll-steps=3' ] && grep -qx long <<<"$got" || fail "read through collect.js: $got"; ok
+grep -q $'^AXStaticText\t\tClaude, 1\t\[result:t-1\]' "$tmp/records" && grep -q '^t-1 com.anthropic.aibo.macOS test-channel [0-9]' "$tmp/collect-args" || fail "collect.js records or arguments: $(cat "$tmp/records" "$tmp/collect-args")"; ok
+# a reply whose end is below the visible part goes through collect.js the same way
+osa "read.applescript) if [ \$# -gt 3 ]; then printf 'reply\\n[result:t-1]\\nx\\n[end:t-1]\\n'; else echo error:off-screen; fi ;; collect.js) printf 'records\\tsteps=2\\n' ;;"
+[ "$("$a" read t-1 | head -n 1)" = $'reply\tscroll-steps=2' ] || fail "read with the end off screen: $("$a" read t-1)"; ok
+osa "read.applescript) echo error:off-screen ;; collect.js) echo partial ;;"
+[ "$("$a" read t-1)" = partial ] || fail "collect.js partial"; ok
+
+# the collector's own answers: no reply under the request yet, Duet in front, the list changed while scrolling, or the start
+# not found keep waiting; other errors stop
+for m in "waiting|waiting" "waiting:frontmost|waiting:frontmost" "waiting:list-changed|waiting:list-changed" "error:start-not-visible|waiting:start-not-visible" "error:reply-gap|error:reply-gap" "error:reply-too-long|error:reply-too-long" "error:scroll-failed|error:scroll-failed"; do
+  osa "read.applescript) echo error:start-not-visible ;; collect.js) echo ${m%%|*} ;;"
+  [ "$("$a" read t-1)" = "${m#*|}" ] || fail "collect.js ${m%%|*} -> $("$a" read t-1)"; ok
+done
+# while Duet is still writing, an element can vanish under the reader (-1719, the same number macOS uses for missing
+# Accessibility). With Accessibility granted that is a read to try again on the next poll, not a permission problem
+osa "read.applescript) echo 'execution error: System Events got an error: Invalid index. (-1719)' ;; collect.js) [ \"\$1\" = --trusted ] && echo trusted ;;"
+[ "$("$a" read t-1)" = waiting:read-interrupted ] || fail "transient -1719 while reading: $("$a" read t-1)"; ok
+osa "read.applescript) echo 'execution error: System Events got an error: osascript is not allowed assistive access. (-25211)' ;; collect.js) [ \"\$1\" = --trusted ] && echo error:accessibility ;;"
+[ "$("$a" read t-1)" = error:accessibility ] || fail "missing Accessibility while reading: $("$a" read t-1)"; ok
+osa "read.applescript) echo 'execution error: (-1719)' ;; collect.js) sleep 5 ;;"
+[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" read t-1)" = error:accessibility ] || fail "the permission check failing counts as missing Accessibility"; ok
+# outside reading, the same error still means missing Accessibility
+osa "open.applescript) echo 'execution error: (-1719)' ;; collect.js) echo trusted ;;"
+[ "$("$a" open)" = error:accessibility ] || fail "open with -1719"; ok
+
 # every error code the adapter can emit has an explanation
 for c in automation accessibility app-not-running no-window channel-not-found channel-window-not-found ambiguous-window channel-tabbed \
          open-action-not-found window-not-opened input-not-found input-not-empty set-value-failed send-button-not-found send-not-button \
          mail-button-refused messages-not-found reply-split reply-boundary duplicate-tag unexpected \
-         window-state-unknown timeout input-changed end-not-last input-unreadable send-button-not-unique; do
+         window-state-unknown timeout input-changed end-not-last input-unreadable send-button-not-unique \
+         reply-gap reply-too-long scroll-failed; do
   [ -n "$("$a" explain "error:$c")" ] || fail "no explanation for $c"; ok
 done
 [ -n "$("$a" explain busy:frontmost)" ] || fail "no explanation for busy"; ok
 grep -q 'slow' <<<"$("$a" explain busy:slow)" || fail "explanation for busy:slow: $("$a" explain busy:slow)"; ok
 # while reading, the request already went out: no explanation says nothing was sent, and none asks to send again
 for c in automation accessibility app-not-running no-window channel-not-found channel-window-not-found ambiguous-window channel-tabbed \
-         messages-not-found window-state-unknown timeout unexpected reply-split reply-boundary duplicate-tag end-not-last; do
+         messages-not-found window-state-unknown timeout unexpected reply-split reply-boundary duplicate-tag end-not-last \
+         reply-gap reply-too-long scroll-failed; do
   m=$("$a" explain "error:$c" read)
   [ -n "$m" ] || fail "no read explanation for $c"
   if grep -qiE 'nothing was (sent|typed|pressed)|retry|post again|send again|run again' <<<"$m"; then fail "read explanation for $c contradicts an already sent request: $m"; fi; ok
@@ -112,9 +145,9 @@ for c in reply-split reply-boundary duplicate-tag end-not-last; do
   grep -q 'test-channel' <<<"$m" || fail "explanation for $c should point to the window: $m"; ok
 done
 grep -q 'test-channel' <<<"$("$a" explain error:channel-not-found)" || fail "explanation names the channel"; ok
-# template: markers, one message, no code blocks, plain URLs
+# template: markers, fenced code blocks allowed, plain URLs
 t=$("$a" template)
-for want in '[result:{{TAG}}]' '[end:{{TAG}}]' '[failed:{{TAG}}]' '{{BODY}}' 'Do not use code blocks' 'full plain-text URL'; do
+for want in '[result:{{TAG}}]' '[end:{{TAG}}]' '[failed:{{TAG}}]' '{{BODY}}' 'fenced code blocks' 'full plain-text URL'; do
   grep -qF "$want" <<<"$t" || fail "template lacks $want"; ok
 done
 # preflight: every check passes

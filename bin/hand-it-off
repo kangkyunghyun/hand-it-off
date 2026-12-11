@@ -17,6 +17,7 @@
 #   outbox/<id>.sent     sent; records the app and the tag of this attempt
 #   outbox/<id>.md       result
 #   outbox/<id>/         text files the reply carried (see save_files)
+#   outbox/<id>.read     how the result was read: the adapter's fields (for Duet, the messages joined), and its size
 #   outbox/<id>.done     result complete (always written after the result)
 #   outbox/<id>.failed   the app could not do it; one line with the reason
 set -euo pipefail
@@ -287,7 +288,7 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   r=$(adapter read "$tag")
   head=${r%%$'\n'*}; last_read=$head
   case $head in
-    reply) ;;
+    reply|reply$'\t'*) ;;   # the reply line may carry tab-separated key=value fields about the read
     waiting|waiting:*|partial) return 1 ;;
     *) local m; m=$(adapter explain "$head" read | head -n 1); read_fail "$id" "${m:-the $APP adapter returned $head}" ;;
   esac
@@ -295,7 +296,7 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   # this attempt's start marker, the last non-blank line is exactly its end marker, and no marker of this tag
   # stands on any other line. Bullets ("<tab>•<tab>") become Markdown list items; trailing spaces go.
   tmp="$scratch/reply"
-  printf '%s\n' "${r#reply}" | sed -E $'s/^\t•\t/- /; s/^\t([0-9]+\\.)\t/\\1 /; s/[[:space:]]+$//' > "$tmp"
+  printf '%s\n' "${r#"$head"}" | sed -E $'s/^\t•\t/- /; s/^\t([0-9]+\\.)\t/\\1 /; s/[[:space:]]+$//' > "$tmp"
   local verdict
   verdict=$(awk -v ok="[result:$tag]" -v bad="[failed:$tag]" -v end="[end:$tag]" '
     { t = $0; sub(/^[ \t]+/, "", t); line[NR] = t }
@@ -321,6 +322,9 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   elif [ "$kind" = failed ]; then
     head -n 1 "$tmp.body" > "$OUT/$id.failed"
   else
+    # outbox/<id>.read: what the adapter said about the read, and the size of the result (characters without line breaks)
+    { printf '%s\n' "${head#reply}" | tr '\t' '\n' | sed '/^$/d'
+      echo "chars=$(perl -CSD -0777 -ne 's/\n//g; print length' "$tmp.body")"; echo "lines=$(wc -l < "$tmp.body" | tr -d ' ')"; } > "$OUT/$id.read"
     mv "$tmp.body" "$OUT/$id.md"; save_files "$id" "$tag"; : > "$OUT/$id.done"
   fi
 }
