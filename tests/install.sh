@@ -50,7 +50,7 @@ for d in .grok/skills .gemini/config/skills .gemini/skills .copilot/skills .loca
 
 # update --check on a clone that is behind its upstream, then update
 git -c init.defaultBranch=main init -q "$HOME/origin"; git -C "$HOME/origin" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
-git clone -q "$HOME/origin" "$HOME/clone"; cp -R "$repo/bin" "$repo/VERSION" "$HOME/clone/"
+git clone -q "$HOME/origin" "$HOME/clone"; cp -R "$repo/bin" "$repo/adapters" "$repo/VERSION" "$HOME/clone/"
 git -C "$HOME/origin" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m two
 set +e; out=$("$HOME/clone/bin/hand-it-off" update --check 2>&1); c=$?; set -e
 [ "$c" = 1 ] && grep -q '1 new commit' <<<"$out" || fail "update --check: $c $out"; ok

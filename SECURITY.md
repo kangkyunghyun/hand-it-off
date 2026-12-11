@@ -4,6 +4,7 @@
 
 - It drives another app through macOS Accessibility (`osascript` and System Events). The app that runs the command (Terminal, iTerm, or your agent app) needs Accessibility permission, and macOS asks once to let it control System Events. Any program running in that app can then do the same, so grant it only to apps you trust.
 - It types only into the dedicated conversation window of the target app, presses only that window's send button, and reads only the one tagged reply. It refuses buttons marked as an email recipient or draft, and it never clicks approval cards. See `docs/adapters.md`.
+- It loads only the adapters bundled in this repository (`adapters/<app>/`), never one from PATH, a setting, or a user folder. Before every send it checks that the app is not frontmost and its input box is empty; anything that goes wrong after send is pressed counts as sent and is never resent automatically. Every call into the app has a time limit.
 - It does not limit what the target app does. An app such as Claude Duet can act in your name through its own connectors (for example, sending email). Hand off only what you would ask that app yourself.
 - Requests and replies are stored as plain text under `~/.local/share/hand-it-off` (or `HAND_IT_OFF_WORKDIR`). Do not hand off secrets.
 - The config file `~/.config/hand-it-off/config` is read as `KEY=VALUE` lines and never executed.
