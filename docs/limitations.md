@@ -13,3 +13,6 @@
 - The warning for a saved SVG (script, event handler, external reference, and the like) is not complete: an SVG without a warning can still be unsafe in a browser. Open received SVGs in an image viewer.
 - PDFs and other attachments are not received. Duet keeps no local copy of an attachment until someone opens or saves it, the attachment card shows no file path, and its save and open actions show windows (a save sheet, Finder, Preview), so they stay in the dedicated window.
 - Not supported yet: Muse, binary attachments, Duet's connected-computer mode, recurring Duet tasks.
+- Requests sent by hand-it-off tell Duet not to use Mac folders or a connected computer, so Duet does not read or write files on this Mac or run commands here. For coding tasks, ask for the result as code blocks and have a local coding agent apply it.
+
+hand-it-off가 보내는 요청은 Duet에게 맥 폴더와 연결된 컴퓨터를 쓰지 말라고 지시합니다. 그래서 Duet은 이 맥의 파일을 읽거나 쓰거나 명령을 실행하지 않습니다. 코딩 일은 결과를 코드 블록으로 받아 로컬 에이전트가 반영하는 방식으로 맡기세요.
