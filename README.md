@@ -72,7 +72,7 @@ Settings (`HAND_IT_OFF_CHANNEL`, `HAND_IT_OFF_WORKDIR`, `HAND_IT_OFF_APP_ID`, `H
 - Whether requests show up in Duet's memory or briefings is not verified.
 - The error path for missing Accessibility permission was tested only with a fake `osascript`.
 - If a long reply's start scrolls out of the window, it cannot be read (`error:start-not-visible`). Split large results into several requests.
-- Link addresses cannot be read from Duet's window (the accessibility URL attribute is not readable), so a source written as linked text comes back as its text only. The message asks Duet for plain-text URLs.
+- Link addresses cannot be read from Duet's window (the accessibility URL attribute is not readable), so a source written as linked text comes back as its text only. The message asks Duet for plain-text URLs; with that instruction the sources came back as full URLs in testing.
 - Duet splits replies that contain code blocks into several messages; those are rejected, not saved partially.
 - Not supported yet: attachments, Duet's connected-computer mode, recurring Duet tasks.
 
