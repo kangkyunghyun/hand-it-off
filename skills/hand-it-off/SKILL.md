@@ -36,8 +36,9 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HAND_I
 | 2 | Error | The message says what to do next. Follow it or pass it to the user |
 | 3 | Timeout | Files are kept. Run `hand-it-off.sh wait <id>` later |
 | 4 | Done marker without a result | `hand-it-off.sh retry <id>`, then `post <id>` |
+| 5 | The send may have gone out (uncertain) | Do not retry without the user. Tell the user to check the dedicated app window. `wait <id>` still saves a reply if one comes. Only if the user confirms nothing was sent: `retry <id> --force`, then `post <id>` |
 
-`ask` prints the id first (stderr). The pieces are also separate commands: `new` saves a request and prints its id, `post <id>` sends it, `wait <id> [limit] [interval]` waits (default 1800 s, every 15 s; it uses the app the id was sent to), `status` lists requests, `retry <id>` moves the last attempt aside without deleting it, `prompt <id>` prints the message `post` would type. Every command takes `--app <app>`.
+`ask` prints the id first (stderr). The pieces are also separate commands: `new` saves a request and prints its id, `post <id>` sends it, `wait <id> [limit] [interval]` waits (default 1800 s, every 15 s; it uses the app the id was sent to), `status` lists requests, `retry <id>` moves the last attempt aside without deleting it (an uncertain send needs `--force`, and only after the user checked), `prompt <id>` prints the message `post` would type. Every command takes `--app <app>`.
 
 Ask for one message without code blocks; the message `post` types already says so. Duet splits a reply that contains a code block into several messages, and a split reply is not saved. If file contents are needed, ask for them in the reply body.
 
@@ -55,10 +56,10 @@ If `hand-it-off.sh check --app duet` exits non-zero, walk the user through these
 ## What the scripts do and never do
 
 - Only the app's dedicated window is used (for Duet, the window titled exactly the channel name). If it is missing, attached as a tab, or more than one window has that title, nothing is sent or read; it never falls back to the main conversation. The main window's view is never changed.
-- The dedicated window is opened only when it is missing, then reused. The scripts never close it.
+- The dedicated window is a window titled exactly the channel name (case counts) that is not the app's main window. If only the main window shows the channel, it is not used; the dedicated window is opened instead. It is opened only when it is missing, then reused. The scripts never close it.
 - While the app is the frontmost app, the scripts wait (up to `HAND_IT_OFF_BUSY_WAIT`, default 300 s). If the input box already has text, they stop and never overwrite it.
 - Right before every send, the core asks the adapter for the app's state and sends only if the app is not frontmost and the input box is empty. Right before pressing, the adapter checks again that the input holds exactly the typed text.
-- The send button is found by accessibility identifier inside the dedicated window's composer. Buttons that act outside the conversation are refused; for Duet, a button marked with an email recipient or draft (English or Korean labels) is never pressed. Approval cards are never clicked.
+- The send button is found by accessibility identifier inside the dedicated window's composer, and only if exactly one such button is there. Buttons that act outside the conversation are refused; for Duet, a button marked with an email recipient or draft (English or Korean labels) is never pressed. Approval cards are never clicked.
 - Each send gets a new tag `<id>-<attempt>`. The app is asked to start the reply with `[result:<tag>]` (or `[failed:<tag>]`) and end it with `[end:<tag>]`. Only that one message is read; user messages, other tags, other messages, and buttons are skipped. The end marker counts only as the message's last line, and the core checks both markers again before it saves. An empty reply is saved as a failure. Reading never clicks, types, or scrolls.
 - `outbox/<id>.sending` (a directory) and `outbox/<id>.sent` keep an id from being sent twice. If anything goes wrong after send was pressed (including a timeout), the id is recorded as sent (uncertain) and not resent. Each attempt's tag comes from a counter in `outbox/<id>.attempt` that only grows.
 - Every call into the app has a time limit (`HAND_IT_OFF_OSA_TIMEOUT`, default 30 s).

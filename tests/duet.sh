@@ -63,6 +63,18 @@ s0=$(date +%s)
 osa "send.applescript) sleep 5; echo sent ;;"
 [ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = error:timeout ] || fail "send timeout before press"; ok
 [ $(( $(date +%s) - s0 )) -lt 10 ] || fail "timeouts took too long"; ok
+# the time limit must be a positive whole number; anything else falls back to 30 seconds
+osa "open.applescript) echo not-open ;;"
+for v in abc 0 -5 1.5 ''; do
+  set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT="$v" "$a" check 2>&1); set -e
+  grep -q 'time limit 30s' <<<"$out" || fail "timeout '$v' should fall back to 30: $out"
+done; ok
+set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT=7 "$a" check 2>&1); set -e; grep -q 'time limit 7s' <<<"$out" || fail "timeout 7"; ok
+# a config file cannot choose what runs as osascript (only the environment can)
+printf '#!/bin/sh\ntouch %s/pwned\necho not-open\n' "$tmp" > "$tmp/evil"; chmod +x "$tmp/evil"
+printf 'HAND_IT_OFF_OSASCRIPT=%s\n' "$tmp/evil" > "$tmp/config"
+set +e; env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_CONFIG="$tmp/config" HAND_IT_OFF_WORKDIR="$tmp/w" "$h" check --app duet >/dev/null 2>&1; set -e
+[ ! -e "$tmp/pwned" ] || fail "config file chose the osascript program"; ok
 # status passes on the frontmost and input lines only for a usable window
 osa "open.applescript) printf 'standalone\nfrontmost=no\ninput=text\n' ;;"
 [ "$("$a" status)" = "$(printf 'ready\nfrontmost=no\ninput=text')" ] || fail "status lines: $("$a" status)"; ok
@@ -75,7 +87,7 @@ osa "read.applescript) printf 'reply\n[result:t-1]\nline one\n[end:t-1]\n' ;;"
 for c in automation accessibility app-not-running no-window channel-not-found channel-window-not-found ambiguous-window channel-tabbed \
          open-action-not-found window-not-opened input-not-found input-not-empty set-value-failed send-button-not-found send-not-button \
          mail-button-refused messages-not-found reply-split reply-boundary duplicate-tag unexpected \
-         window-state-unknown timeout input-changed end-not-last; do
+         window-state-unknown timeout input-changed end-not-last input-unreadable send-button-not-unique; do
   [ -n "$("$a" explain "error:$c")" ] || fail "no explanation for $c"; ok
 done
 [ -n "$("$a" explain busy:frontmost)" ] || fail "no explanation for busy"; ok

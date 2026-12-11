@@ -117,10 +117,14 @@ for r in uncertain 'garbage' ''; do
   fake "send) echo '$r' ;;"
   id="u$pass"; echo x | "$h" new "$id" >/dev/null
   run post "$id"
-  [ "$code" = 2 ] && grep -q '^uncertain=1$' "$W/outbox/$id.sent" && grep -q 'may or may not have gone out' <<<"$out" || fail "send answer '$r' should be uncertain: $code $out"
+  [ "$code" = 5 ] && grep -q '^uncertain=1$' "$W/outbox/$id.sent" && grep -q 'may or may not have gone out' <<<"$out" && grep -q 'Do not send it again until the user has checked' <<<"$out" || fail "send answer '$r' should be uncertain (exit 5): $code $out"
   run post "$id"; [ "$code" = 2 ] || fail "uncertain resent"
   ok
 done
+# an uncertain send: status says so, and retry refuses without --force
+grep -q "^$id sent fake (uncertain" <<<"$("$h" status)" || fail "status should show uncertain: $("$h" status | grep "^$id")"; ok
+run retry "$id"; [ "$code" = 5 ] && [ -e "$W/outbox/$id.sent" ] && grep -q 'retry '"$id"' --force' <<<"$out" || fail "retry of an uncertain send: $code $out"; ok
+run retry "$id" --force; [ "$code" = 0 ] && [ ! -e "$W/outbox/$id.sent" ] && grep -q "$id new" <<<"$out" || fail "retry --force: $code $out"; ok
 fake ''
 
 # the core's gate before every send: status must say not frontmost and an empty input
@@ -214,6 +218,11 @@ run wait t4 1 1; [ "$code" = 2 ] && grep -q 'post t4' <<<"$out" || fail "wait on
 echo x | "$h" new t5 >/dev/null; run post t5
 s0=$(date +%s); run wait t5 2 60; [ "$code" = 3 ] && [ $(( $(date +%s) - s0 )) -lt 10 ] || fail "limit"; ok
 
+# settings: what runs as osascript, and test-only knobs, never come from the config file
+fake "about) echo \"osa=\${HAND_IT_OFF_OSASCRIPT:-unset} poll=\${HAND_IT_OFF_BUSY_POLL:-unset}\" ;;"
+printf '%s\n' "HAND_IT_OFF_OSASCRIPT=$tmp/evil" "HAND_IT_OFF_BUSY_POLL=99" > "$tmp/config3"
+set +e; out=$(env -u HAND_IT_OFF_BUSY_POLL HAND_IT_OFF_CONFIG="$tmp/config3" "$h" check 2>&1); set -e
+grep -q 'osa=unset poll=unset' <<<"$out" || fail "config set osascript or a test knob: $out"; ok
 # settings: the config file is read, never run; the environment wins; values reach the adapter
 fake "about) echo \"channel=\${HAND_IT_OFF_FAKE_CHANNEL:-unset}\" ;;"
 printf '%s\n' "HAND_IT_OFF_FAKE_CHANNEL=\"from-config\"" "HAND_IT_OFF_WORKDIR=$tmp/work" "\$(touch $tmp/pwned)" "NOT_OURS=1" > "$tmp/config"

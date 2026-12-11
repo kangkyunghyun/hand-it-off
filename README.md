@@ -57,7 +57,7 @@ echo "Compare the free tiers of three public weather APIs. Table with limits and
 
 The result is printed and saved to `~/.local/share/hand-it-off/outbox/<id>.md`. `--app` defaults to `HAND_IT_OFF_APP`, else `duet`.
 
-Exit codes: 0 done, 1 the app said it could not do it, 2 error (the message says what to do next), 3 timeout (`$H wait <id>` continues), 4 done marker without a result.
+Exit codes: 0 done, 1 the app said it could not do it, 2 error (the message says what to do next), 3 timeout (`$H wait <id>` continues), 4 done marker without a result, 5 the send may have gone out (check the Duet window before sending again; `retry` then needs `--force`).
 
 ## How it works
 
@@ -66,9 +66,9 @@ The core script (`scripts/hand-it-off.sh`) is app-neutral: request ids, per-atte
 What every adapter keeps, as the Duet adapter does today:
 
 - Requests go only to the app's dedicated window (for Duet, the window titled exactly the channel name). If that window is missing, is a tab, or is ambiguous, nothing is sent; it never falls back to the main conversation, and the main window's view is never changed.
-- The dedicated window is opened only when it is missing (Duet: "Open in New Window"), then reused. The scripts never close it.
+- The dedicated window is opened only when it is missing (Duet: "Open in New Window"), then reused. The scripts never close it. Duet's main window is never taken as the dedicated window, even when it shows that channel.
 - While the app is the frontmost app, the scripts wait. If its input box has text, they stop instead of overwriting it. The core checks this itself through the adapter's `status` right before every send, and the adapter checks again right before pressing.
-- The send button is chosen by accessibility identifier inside the dedicated window's composer. For Duet, buttons marked as an email recipient or draft are refused, so an email draft is never sent by this skill. Approval cards are never clicked.
+- The send button is chosen by accessibility identifier inside the dedicated window's composer, and only when exactly one is there. For Duet, buttons marked as an email recipient or draft are refused, so an email draft is never sent by this skill. Approval cards are never clicked.
 - Each send gets a new tag from a counter that only grows. The app is asked to reply in one message between `[result:<tag>]` and `[end:<tag>]`, and only that message is read. The end marker must be the message's last line, and the core checks both markers again before saving. An empty reply counts as a failure. Reading never clicks, types, or scrolls.
 - State files in the work folder stop the same request from being sent twice. Anything that goes wrong after send was pressed is recorded as sent (uncertain), never resent automatically.
 - Only adapters bundled in this repository are loaded. Every call into the app has a time limit.

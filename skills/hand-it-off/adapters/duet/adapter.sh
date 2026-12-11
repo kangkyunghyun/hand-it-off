@@ -12,6 +12,7 @@ APP_ID=${HAND_IT_OFF_DUET_APP_ID:-com.anthropic.aibo.macOS}
 OSA=${HAND_IT_OFF_OSASCRIPT:-osascript}
 
 TIMEOUT=${HAND_IT_OFF_OSA_TIMEOUT:-30}
+[[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || TIMEOUT=30   # 0 or anything but a positive whole number would turn the limit off
 
 # osa <script> <args...>: run one AppleScript with a time limit. Prints its output; on the limit prints
 # error:timeout. The script runs in its own process group, and the whole group is killed when time is up.
@@ -76,6 +77,7 @@ case $cmd in
     esac ;;
   check)
     ok=0
+    echo "duet: AppleScript time limit ${TIMEOUT}s"
     if command -v defaults >/dev/null; then
       tm=$(defaults read "$APP_ID" AppleWindowTabbingMode 2>/dev/null || echo "not set")
       if [ "$tm" = manual ]; then echo "duet: window tabbing manual"
@@ -98,7 +100,7 @@ case $cmd in
       no-window) echo "Duet has no window. Click Duet in the Dock to open one, then run again." ;;
       channel-not-found) echo "no channel named \"$CHANNEL\" in the Duet sidebar. Create it once in Duet, or set HAND_IT_OFF_DUET_CHANNEL to an existing channel used only for this skill. Nothing was sent to the main conversation." ;;
       channel-window-not-found) echo "the window \"$CHANNEL\" is not open, so nothing was sent or read (the main conversation is never used). Run: hand-it-off.sh open --app duet" ;;
-      ambiguous-window) echo "more than one Duet window is titled \"$CHANNEL\", so nothing was sent or read. Close the extra one (for example, the main window showing that channel) and run again." ;;
+      ambiguous-window) echo "more than one Duet window (other than the main window) is titled \"$CHANNEL\", so nothing was sent or read. Close the extra one and run again." ;;
       channel-tabbed) echo "the window \"$CHANNEL\" is attached as a tab of another Duet window, so nothing was sent or read. To fix it, $tab_fix." ;;
       open-action-not-found|window-not-opened) echo "could not open \"$CHANNEL\" in its own window. In the Duet sidebar, right-click the channel and choose Open in New Window, then run again." ;;
       input-not-found) echo "the input box (identifier chat-input) was not found in \"$CHANNEL\". Make sure the window shows the conversation. If it keeps failing, a Duet update may have changed the identifiers." ;;
@@ -109,6 +111,8 @@ case $cmd in
       messages-not-found) echo "the message list (identifier chat-collection-view) was not found in \"$CHANNEL\"." ;;
       window-state-unknown) echo "could not tell whether the window \"$CHANNEL\" is a window of its own or a tab, so nothing was sent or read. Look at the Duet window and run again." ;;
       timeout) echo "a Duet script did not finish within ${TIMEOUT}s and was stopped; nothing was pressed. Check that Duet responds (HAND_IT_OFF_OSA_TIMEOUT sets the limit), then run again." ;;
+      input-unreadable) echo "could not read the input box in \"$CHANNEL\", so nothing was typed (an unreadable box is never taken as empty). Check that Duet responds, then run again." ;;
+      send-button-not-unique) echo "the \"$CHANNEL\" window's composer has more than one Send button, so none was pressed and the typed text was cleared. A Duet update may have changed the window; look at it before running again." ;;
       input-changed) echo "the text in the input box changed between typing and sending, so Send was not pressed. Someone may be typing in the \"$CHANNEL\" window. Look at it, then run again." ;;
       end-not-last) echo "the end marker was not the last line of Duet's message, so nothing was saved. Ask for a reply that ends with the end marker line, then run retry and post again." ;;
       reply-split|reply-boundary|duplicate-tag) echo "the reply did not end inside one Duet message, so nothing was saved. Duet splits replies with code blocks, or another message got in between. Ask for a reply without code blocks, then run retry and post again." ;;

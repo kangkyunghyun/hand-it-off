@@ -122,31 +122,87 @@ on innerText(el, depth)
 	return out
 end innerText
 
+-- The dedicated window: a window whose title is exactly the channel name (case counts) and that is not
+-- Duet's main window. The main window (identifier "main", with the sidebar outline) shows the channel's
+-- title too while the user looks at that channel, so it is never taken as the dedicated window.
+on hasOutline(el, depth)
+	if depth > 6 then return false
+	tell application "System Events"
+		try
+			if role of el is "AXOutline" then return true
+		end try
+		try
+			set kids to UI elements of el
+		on error
+			return false
+		end try
+	end tell
+	repeat with k in kids
+		if my hasOutline(contents of k, depth + 1) then return true
+	end repeat
+	return false
+end hasOutline
+
+on sameName(a, b)
+	considering case, white space, hyphens, punctuation and diacriticals
+		return a is b
+	end considering
+end sameName
+
+-- dedicatedWindows: the matching windows, or missing value when the windows could not be read
+on dedicatedWindows(p, chan)
+	set found to {}
+	tell application "System Events"
+		try
+			set ws to windows of p
+		on error
+			return missing value
+		end try
+	end tell
+	repeat with w in ws
+		set w to contents of w
+		tell application "System Events"
+			try
+				set nm to name of w
+			on error
+				return missing value
+			end try
+			set ident to ""
+			try
+				set ident to (value of attribute "AXIdentifier" of w) as text
+			end try
+		end tell
+		if my sameName(nm, chan) and ident is not "main" then
+			if not my hasOutline(w, 0) then set end of found to w
+		end if
+	end repeat
+	return found
+end dedicatedWindows
+
 -- Is the dedicated window a window of its own? A window attached as a tab of another window has a tab bar
 -- (AXTabGroup); an unselected tab is missing from the window list and only shows up as a tab button.
 -- Any error while looking returns "unknown", and callers then refuse to send or read.
 on tabState(p, chan)
-	tell application "System Events"
-		try
-			set ws to (windows of p whose name is chan)
-		on error
-			return "unknown"
-		end try
-		if (count of ws) > 1 then return "ambiguous"
-		if (count of ws) is 1 then
+	set ws to my dedicatedWindows(p, chan)
+	if ws is missing value then return "unknown"
+	if (count of ws) > 1 then return "ambiguous"
+	if (count of ws) is 1 then
+		tell application "System Events"
 			try
 				set n to count of tab groups of item 1 of ws
 			on error
 				return "unknown"
 			end try
-			if n > 0 then return "tabbed"
-			return "standalone"
-		end if
+		end tell
+		if n > 0 then return "tabbed"
+		return "standalone"
+	end if
+	tell application "System Events"
 		try
 			repeat with w in windows of p
 				repeat with tg in tab groups of w
 					repeat with rb in radio buttons of tg
-						if (title of rb) is chan or (name of rb) is chan then return "tabbed"
+						if my sameName(title of rb, chan) or my sameName(name of rb, chan) then return "tabbed"
 					end repeat
 				end repeat
 			end repeat
@@ -156,6 +212,11 @@ on tabState(p, chan)
 	end tell
 	return "not-open"
 end tabState
+
+-- the dedicated window itself; call only after tabState returned "standalone"
+on dedicatedWindow(p, chan)
+	return item 1 of my dedicatedWindows(p, chan)
+end dedicatedWindow
 
 on trimmed(v)
 	set ws to {space, tab, return, linefeed, character id 160}
@@ -206,7 +267,7 @@ on run argv
 	if tstate is "ambiguous" then return "error:ambiguous-window"
 	if tstate is "unknown" then return "error:window-state-unknown"
 	if tstate is "not-open" then return "error:channel-window-not-found"
-	tell application "System Events" to set w to item 1 of (windows of p whose name is chan)
+	tell application "System Events" to set w to my dedicatedWindow(p, chan)
 	set cv to my findId(w, "chat-collection-view", 0)
 	if cv is missing value then return "error:messages-not-found"
 

@@ -48,17 +48,17 @@ Result codes:
 - `sent`: the message went out and the input box is empty again.
 - `busy:<reason>`: the app is in use (for example it is the frontmost app). Nothing was pressed. The core retries every few seconds, up to `HAND_IT_OFF_BUSY_WAIT`.
 - `error:<code>` from `send`: **only before the send button was pressed**. The core releases the reservation, so the same id can be posted again.
-- `uncertain`: the send button was pressed (or pressing was attempted), and then anything went wrong, including a timeout or a crash. The message may have gone out. The core records the id as sent with `uncertain=1` and never resends it on its own.
+- `uncertain`: the send button was pressed (or pressing was attempted), and then anything went wrong, including a timeout or a crash. The message may have gone out. The core records the id as sent with `uncertain=1`, exits with code 5, shows it in `status`, and refuses `retry` without `--force`.
 - `waiting`, `waiting:<reason>`, `partial`: no complete reply yet; the core keeps polling.
 - `reply` then the raw reply on the following lines, from the start marker line (`[result:<tag>]` or `[failed:<tag>]`) to the end marker line (`[end:<tag>]`). The end marker counts only as a line of its own that closes the message.
 - `error:<code>`: stop. The core prints `explain <code>` and exits 2. The core never retries an error.
 
 ## Rules every adapter keeps
 
-- Use only one dedicated conversation, channel, or window per app. If it is missing or cannot be told apart from the user's own conversations, answer `error:<code>`. Never fall back to the user's main conversation. If a check of the window fails, answer an error (`unknown` is not `ready`).
+- Use only one dedicated conversation, channel, or window per app. If it is missing or cannot be told apart from the user's own conversations, answer `error:<code>`. Never fall back to the user's main conversation, and never take the app's main window as the dedicated window, even when it shows the same conversation (Duet: the window with identifier `main` or a sidebar outline is excluded; titles compare case-sensitively). If a check of the window fails, answer an error (`unknown` is not `ready`).
 - Open the dedicated window only when it is missing, and reuse it. Do not change what the user sees in other windows (selection, scroll, view, focus). Do not close the dedicated window.
 - If the app is the frontmost app, answer `busy:frontmost`. If the input box already has text, answer an error and never overwrite it.
-- Find the send button by something stable (an accessibility identifier) inside the input's composer. Refuse buttons that would act outside the conversation (for example an email draft's send button).
+- Find the send button by something stable (an accessibility identifier) inside the input's composer, and press it only if exactly one matches. Refuse buttons that would act outside the conversation (for example an email draft's send button).
 - Right before pressing, check again that the app is not frontmost and that the input holds exactly the typed text. If not, do not press.
 - Mark the moment of pressing, so that every failure after it becomes `uncertain`, never `error:<code>`.
 - Give every call into the app a time limit; on the limit, stop the call and answer `error:timeout` (or `uncertain` after pressing).

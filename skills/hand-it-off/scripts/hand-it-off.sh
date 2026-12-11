@@ -34,6 +34,8 @@ if [ -f "$CONFIG" ]; then
     key=${line%%=*}; val=${line#*=}
     [[ $line == *=* && $key =~ ^${VAR}_[A-Z0-9_]+$ ]] || continue
     [ -z "${!key+x}" ] || continue
+    # what runs as osascript, and test-only knobs, come from the environment only, never from a file
+    case $key in "${VAR}_OSASCRIPT"|"${VAR}_BUSY_POLL") continue ;; esac
     val=${val%\"}; val=${val#\"}; val=${val%\'}; val=${val#\'}
     case $val in \~/*) val="$HOME/${val#\~/}" ;; esac
     export "$key=$val"
@@ -180,6 +182,10 @@ post() { # post <id>: send inbox/<id>.md through the selected app
   [ "$(state "$id")" = new ] || die "$id was already sent or finished (state $(state "$id")). Use wait or status."
   mkdir "$OUT/$id.sending" 2>/dev/null || die "another process is sending $id"
   reserved="$OUT/$id.sending"   # released on any exit unless the send is recorded below
+  # look again now that we hold the reservation: another post may have finished between the check and mkdir
+  if [ -e "$OUT/$id.sent" ] || [ -e "$OUT/$id.done" ] || [ -e "$OUT/$id.failed" ]; then
+    die "$id was sent by another process just now. Use wait or status."
+  fi
   hint="inbox/$id.md is kept; after fixing this, run: $NAME.sh post $id --app $APP"
   tpl="$scratch/template"; msg="$scratch/message"
   template "$tpl"
@@ -196,7 +202,9 @@ post() { # post <id>: send inbox/<id>.md through the selected app
       # uncertain, or anything the core does not recognize: the message may have gone out.
       # Record it as sent so it is never sent again by accident; keep the id reserved.
       record_sent "$id" "$tag" uncertain
-      die "the send for $id may or may not have gone out ($APP answered ${r:-nothing}), so it is not resent. wait $id reads the reply if one arrives. Otherwise look at the $APP window, clear its input, and run retry $id then post $id." ;;
+      echo "$NAME: the send for $id may or may not have gone out ($APP answered ${r:-nothing})." >&2
+      echo "$NAME: Do not send it again until the user has checked the dedicated $APP window. If a reply comes, wait $id saves it. Only if the user confirms it was not sent: clear the input, then retry $id --force and post $id." >&2
+      exit 5 ;;
   esac
 }
 
@@ -294,11 +302,13 @@ $NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; n
   $NAME.sh post <id>                      send a saved request
   $NAME.sh wait <id> [limit] [interval]   wait for the reply (defaults 1800s, every 15s)
   $NAME.sh status                         list requests and their state
-  $NAME.sh retry <id>                     move the last attempt aside so the id can be posted again
+  $NAME.sh retry <id> [--force]           move the last attempt aside so the id can be posted again
+                                          (--force only after the user confirmed an uncertain send did not go out)
   $NAME.sh prompt <id>                    print the message that post would type
 
 Every command takes --app <app> (default: ${VAR}_APP, else duet). wait uses the app the id was sent to.
-Exit codes: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout, 4 done marker without result.
+Exit codes: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout, 4 done marker without result,
+5 the send may have gone out (uncertain): never send again without the user checking the app first.
 Work folder: $WORKDIR
 Apps:
 EOF
@@ -339,10 +349,17 @@ case $cmd in
   status)
     for f in "$IN"/*.md; do
       [ -e "$f" ] || continue; id=$(basename "$f" .md)
-      a=$(sent_field "$id" app); echo "$id $(state "$id")${a:+ $a}"
+      a=$(sent_field "$id" app); u=""
+      [ "$(state "$id")" != sent ] || [ "$(sent_field "$id" uncertain)" != 1 ] || u=" (uncertain: check the app before resending)"
+      echo "$id $(state "$id")${a:+ $a}$u"
     done ;;
   retry)
-    id=${1:?usage: retry <id>}; valid_id "$id"; n=$(attempts "$id")
+    id=${1:?usage: retry <id> [--force]}; valid_id "$id"; n=$(attempts "$id")
+    if [ "$(sent_field "$id" uncertain)" = 1 ] && [ "${2:-}" != --force ]; then
+      echo "$NAME: $id was recorded as uncertain: the last send may have gone out. Ask the user to check the dedicated $APP window first." >&2
+      echo "$NAME: Only if the user confirms it was not sent, run: $NAME.sh retry $id --force" >&2
+      exit 5
+    fi
     [ -e "$OUT/$id.sending" ] && die "$id is being sent right now"
     [ -e "$OUT/$id.done" ] && [ -f "$OUT/$id.md" ] && die "$id already has a result: $OUT/$id.md"
     # archive names carry the attempt number, which only grows, so two quick retries never collide
