@@ -4,11 +4,22 @@
 `skills/hand-it-off/adapters/<app>/adapter.sh`, an executable that the core calls once per step.
 `<app>` is lowercase letters, digits, and `-`; the user picks it with `--app <app>` or `HAND_IT_OFF_APP`.
 
+The core loads only adapters bundled in this repository: a real folder `adapters/<app>/` with a real,
+executable `adapter.sh` inside the checkout. It never loads an adapter from PATH, from a setting, from a
+user folder, or through a symlink. Adding an adapter therefore means a reviewed change to this repository.
+
 ## What the core does
 
-Request ids and per-attempt tags (`<id>-<attempt>`), the work folder and state files (`inbox/`, `outbox/`,
-`.sending`, `.sent`, `.done`, `.failed`), duplicate-send protection, waiting while the app is busy,
-polling the reply with a time limit, saving the result, loading settings, and help text.
+Request ids and per-attempt tags (`<id>-<attempt>`, from a counter in `outbox/<id>.attempt` that only
+grows), the work folder and state files (`inbox/`, `outbox/`, `.sending`, `.sent`, `.done`, `.failed`),
+duplicate-send protection, waiting while the app is busy, polling the reply with a time limit, saving the
+result, loading settings, and help text.
+
+The core does not take an adapter's word for the safety rules it can check itself:
+
+- Right before every `send`, it calls `status` and sends only if the window is `ready`, `frontmost=no`, and `input=empty`. `frontmost=yes` makes it wait; `input=text` or a missing line stops it.
+- After a `read`, it checks the raw reply again: the first non-blank line is exactly this attempt's start marker, the last non-blank line is exactly its end marker, and no marker of this tag stands on any other line. Only then does it strip the markers and save. An empty or blank body is saved as a failure, never as a result.
+- Any `send` answer other than `sent`, `busy:<reason>`, or `error:<code>` (including no answer) is treated as `uncertain`.
 
 Before calling an adapter the core exports every `HAND_IT_OFF_*` setting from the config file that is not
 already set in the environment, so an adapter reads its settings (`HAND_IT_OFF_<APP>_<KEY>`) from the
@@ -19,14 +30,14 @@ environment only. Adapters keep no state of their own.
 Every command prints its result on standard output and exits 0, even on failure. The first line is a
 result code from the table below. Anything an adapter cannot do yet answers `error:not-implemented`.
 
-| Command | Does | First line |
+| Command | Does | Output |
 |---|---|---|
 | `about` | one line: app name and support status | free text |
 | `template` | print the message template. The core replaces the line `{{BODY}}` with the request and every `{{TAG}}` with the tag | the template, or `error:<code>` |
-| `status` | look only; change nothing | `ready`, `not-open`, `error:<code>` |
-| `open` | make the dedicated conversation window ready, opening it if it is missing. Never close it | `ready`, `opened`, `busy:<reason>`, `error:<code>` |
+| `status` | look only; change nothing | `ready` followed by `frontmost=yes\|no` and `input=empty\|text\|unknown` lines; or `not-open`, `error:<code>` |
+| `open` | make the dedicated conversation window ready, opening it only if it is missing, and reusing it otherwise. Never close it | `ready`, `opened`, `busy:<reason>`, `error:<code>` |
 | `send <file>` | type the file's text into the dedicated window's input and press its send button | `sent`, `uncertain`, `busy:<reason>`, `error:<code>` |
-| `read <tag>` | read the one reply carrying this tag. Never click, type, or scroll | `waiting`, `waiting:<reason>`, `partial`, `done`, `failed`, `error:<code>` |
+| `read <tag>` | read the one reply carrying this tag. Never click, type, or scroll | `waiting`, `waiting:<reason>`, `partial`, `reply` followed by the raw reply, `error:<code>` |
 | `check` | lines for `hand-it-off.sh check` | free text; exit 0 when ready, 1 otherwise |
 | `explain <code>` | one line telling the user what to do about `error:<code>` or `busy:<reason>` | free text |
 
@@ -35,24 +46,42 @@ Result codes:
 - `ready` / `opened`: the dedicated window is usable (`opened` means the adapter just opened it).
 - `not-open`: the dedicated window is not open (from `status`).
 - `sent`: the message went out and the input box is empty again.
-- `uncertain`: send was pressed but the core cannot tell whether the message went out. The core records it as sent and never resends it.
-- `busy:<reason>`: the app is in use (for example it is the frontmost app). The core retries every few seconds, up to `HAND_IT_OFF_BUSY_WAIT`. Nothing was typed.
+- `busy:<reason>`: the app is in use (for example it is the frontmost app). Nothing was pressed. The core retries every few seconds, up to `HAND_IT_OFF_BUSY_WAIT`.
+- `error:<code>` from `send`: **only before the send button was pressed**. The core releases the reservation, so the same id can be posted again.
+- `uncertain`: the send button was pressed (or pressing was attempted), and then anything went wrong, including a timeout or a crash. The message may have gone out. The core records the id as sent with `uncertain=1` and never resends it on its own.
 - `waiting`, `waiting:<reason>`, `partial`: no complete reply yet; the core keeps polling.
-- `done` then the body on the following lines: the reply, without the start and end markers.
-- `failed` then one line: the app said it could not do the request.
+- `reply` then the raw reply on the following lines, from the start marker line (`[result:<tag>]` or `[failed:<tag>]`) to the end marker line (`[end:<tag>]`). The end marker counts only as a line of its own that closes the message.
 - `error:<code>`: stop. The core prints `explain <code>` and exits 2. The core never retries an error.
 
 ## Rules every adapter keeps
 
-- Use only one dedicated conversation, channel, or window per app. If it is missing or cannot be told apart from the user's own conversations, answer `error:<code>`. Never fall back to the user's main conversation.
-- Do not change what the user sees in other windows (selection, scroll, view, focus). Do not close the dedicated window.
+- Use only one dedicated conversation, channel, or window per app. If it is missing or cannot be told apart from the user's own conversations, answer `error:<code>`. Never fall back to the user's main conversation. If a check of the window fails, answer an error (`unknown` is not `ready`).
+- Open the dedicated window only when it is missing, and reuse it. Do not change what the user sees in other windows (selection, scroll, view, focus). Do not close the dedicated window.
 - If the app is the frontmost app, answer `busy:frontmost`. If the input box already has text, answer an error and never overwrite it.
 - Find the send button by something stable (an accessibility identifier) inside the input's composer. Refuse buttons that would act outside the conversation (for example an email draft's send button).
-- In `read`, return only the one reply that starts with the start marker for this tag and ends with the end marker, inside one message. If the reply is split, mixed with other messages, or the tag appears twice, answer an error instead of a partial result.
-- If text was typed but could not be sent, clear the input again.
+- Right before pressing, check again that the app is not frontmost and that the input holds exactly the typed text. If not, do not press.
+- Mark the moment of pressing, so that every failure after it becomes `uncertain`, never `error:<code>`.
+- Give every call into the app a time limit; on the limit, stop the call and answer `error:timeout` (or `uncertain` after pressing).
+- In `read`, return only the one reply that starts with the start marker for this tag and ends with the end marker line, inside one message. If the reply is split, mixed with other messages, the end marker is not the last line, or the tag appears twice, answer an error instead of a partial result.
+- If text was typed but could not be sent, clear the input again, but only while it still holds exactly the typed text.
+
+## Merging a new adapter
+
+A new adapter is not merged without this checklist filled in and a record of a live run in the pull
+request. Fake-`osascript` tests alone are not enough, because they cannot show what the real app does.
+
+- [ ] `tests/adapters.sh` passes (output format of every command).
+- [ ] App tests with a fake `osascript` (like `tests/duet.sh`) cover every result code the adapter maps, including errors before and after pressing, and timeouts.
+- [ ] `status` reports `frontmost=` and `input=` from the real app.
+- [ ] The dedicated window: how it is found, what happens when it is missing, a tab, or ambiguous, and that the main window is never selected, scrolled, or closed.
+- [ ] The send button: the identifier used, and which buttons are refused (anything that acts outside the conversation).
+- [ ] The press marker and the `uncertain` path.
+- [ ] `read`: how one message's boundary is told apart, and that the end marker must be its last line.
+- [ ] A live run on a real Mac: app version, macOS version and UI language, one request sent and its reply saved, the time it took, and what the user's main window looked like before and after.
 
 ## Adding an app
 
 1. Create `adapters/<app>/adapter.sh` (executable) and answer every command above. Start from `adapters/muse/adapter.sh`, which answers `error:not-implemented`.
 2. Add tests: `tests/adapters.sh` checks the output format of every adapter automatically; add app tests like `tests/duet.sh` with a fake `osascript`.
-3. Add the app to the table in README.md.
+3. Fill in the checklist above in the pull request, with the live run.
+4. Add the app to the table in README.md.

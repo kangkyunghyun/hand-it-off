@@ -66,13 +66,14 @@ The core script (`scripts/hand-it-off.sh`) is app-neutral: request ids, per-atte
 What every adapter keeps, as the Duet adapter does today:
 
 - Requests go only to the app's dedicated window (for Duet, the window titled exactly the channel name). If that window is missing, is a tab, or is ambiguous, nothing is sent; it never falls back to the main conversation, and the main window's view is never changed.
-- The dedicated window is opened once (Duet: "Open in New Window") and reused. The scripts never close it.
-- While the app is the frontmost app, the scripts wait. If its input box has text, they stop instead of overwriting it.
+- The dedicated window is opened only when it is missing (Duet: "Open in New Window"), then reused. The scripts never close it.
+- While the app is the frontmost app, the scripts wait. If its input box has text, they stop instead of overwriting it. The core checks this itself through the adapter's `status` right before every send, and the adapter checks again right before pressing.
 - The send button is chosen by accessibility identifier inside the dedicated window's composer. For Duet, buttons marked as an email recipient or draft are refused, so an email draft is never sent by this skill. Approval cards are never clicked.
-- Each send gets a new tag. The app is asked to reply in one message between `[result:<tag>]` and `[end:<tag>]`, and only that message is read. Reading never clicks, types, or scrolls.
-- State files in the work folder stop the same request from being sent twice.
+- Each send gets a new tag from a counter that only grows. The app is asked to reply in one message between `[result:<tag>]` and `[end:<tag>]`, and only that message is read. The end marker must be the message's last line, and the core checks both markers again before saving. An empty reply counts as a failure. Reading never clicks, types, or scrolls.
+- State files in the work folder stop the same request from being sent twice. Anything that goes wrong after send was pressed is recorded as sent (uncertain), never resent automatically.
+- Only adapters bundled in this repository are loaded. Every call into the app has a time limit.
 
-Settings are environment variables or `KEY=VALUE` lines in `~/.config/hand-it-off/config` (read, never executed): `HAND_IT_OFF_APP`, `HAND_IT_OFF_WORKDIR`, `HAND_IT_OFF_BUSY_WAIT`, and per app `HAND_IT_OFF_DUET_CHANNEL`, `HAND_IT_OFF_DUET_APP_ID`. See [SKILL.md](skills/hand-it-off/SKILL.md).
+Settings are environment variables or `KEY=VALUE` lines in `~/.config/hand-it-off/config` (read, never executed): `HAND_IT_OFF_APP`, `HAND_IT_OFF_WORKDIR`, `HAND_IT_OFF_BUSY_WAIT`, and per app `HAND_IT_OFF_DUET_CHANNEL`, `HAND_IT_OFF_DUET_APP_ID`, `HAND_IT_OFF_OSA_TIMEOUT`. See [SKILL.md](skills/hand-it-off/SKILL.md).
 
 ## Known limitations
 

@@ -7,3 +7,4 @@
 - Claude Duet adapter: sends to one dedicated channel window, reads back one tagged chat reply, refuses email-draft send buttons, never closes the channel window.
 - Muse adapter placeholder: answers "not implemented yet".
 - Waits while the app is frontmost; stops if the input box has text.
+- Safety fixes from review: only bundled adapters load; the core checks the app's state before every send and the reply markers before saving; any failure after pressing send is uncertain and never resent; a failed window check is an error, not "standalone"; per-id attempt counter for tags; the end marker must be the message's last line; empty replies are failures; every AppleScript call has a time limit; the adapter checks the input again right before pressing.

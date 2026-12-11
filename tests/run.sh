@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
 # Tests for the app-neutral core, skills/hand-it-off/scripts/hand-it-off.sh.
-# A fake adapter stands in for the app, so this runs anywhere bash runs and never touches an app.
+# The core loads only adapters bundled next to it, so the tests copy the skill into a temporary folder
+# and put fake adapters into that copy's adapters/. No app is ever touched.
 # shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
-h="$repo/skills/hand-it-off/scripts/hand-it-off.sh"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-export HAND_IT_OFF_WORKDIR="$tmp/work" HAND_IT_OFF_CONFIG="$tmp/none" HAND_IT_OFF_BUSY_POLL=0
-export HAND_IT_OFF_ADAPTER_DIR="$tmp/adapters" HAND_IT_OFF_APP=fake
+cp -R "$repo/skills/hand-it-off" "$tmp/skill"
+h="$tmp/skill/scripts/hand-it-off.sh"
+A="$tmp/skill/adapters"
+export HAND_IT_OFF_WORKDIR="$tmp/work" HAND_IT_OFF_CONFIG="$tmp/none" HAND_IT_OFF_BUSY_POLL=0 HAND_IT_OFF_APP=fake
 W=$HAND_IT_OFF_WORKDIR
 pass=0
 ok() { pass=$((pass + 1)); }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# fake [name] <case body>: an adapter whose behaviour is the given case body, then defaults.
-# Every call is logged to $tmp/calls as "<name> <command> <args>".
+# fake [name] <case body>: a bundled adapter whose behaviour is the given case body, then defaults.
+# Every call is logged to $tmp/calls as "<name> <command> <args>". $2 of read is the tag.
 fake() {
   local name=fake; [ $# -lt 2 ] || { name=$1; shift; }
-  mkdir -p "$tmp/adapters/$name"
-  cat > "$tmp/adapters/$name/adapter.sh" <<EOF
+  mkdir -p "$A/$name"
+  cat > "$A/$name/adapter.sh" <<EOF
 #!/bin/sh
 echo "$name \$*" >> "$tmp/calls"
 case \$1 in
@@ -27,13 +29,14 @@ about) echo "Fake app" ;;
 template) printf '[req {{TAG}}]\n{{BODY}}\nstart [result:{{TAG}}] end [end:{{TAG}}] or [failed:{{TAG}}]\n' ;;
 explain) echo "next step for \$2" ;;
 check) echo "$name: fine" ;;
-open|status) echo ready ;;
+open) echo ready ;;
+status) printf 'ready\nfrontmost=no\ninput=empty\n' ;;
 send) cp "\$2" "$tmp/typed"; echo sent ;;
 read) echo waiting ;;
 *) echo error:unknown-command ;;
 esac
 EOF
-  chmod +x "$tmp/adapters/$name/adapter.sh"
+  chmod +x "$A/$name/adapter.sh"
 }
 run() { set +e; out=$("$h" "$@" 2>&1); code=$?; set -e; }
 fake ''
@@ -51,80 +54,141 @@ grep -qF '[req t1-1]' <<<"$p" && grep -qF '[end:t1-1]' <<<"$p" && grep -q 'Summa
 if grep -q '^id: t1' <<<"$p"; then fail "front matter in prompt"; fi; ok
 
 # ask: new + post + wait; the first read waits, the second returns the reply
-fake "read) if [ -e $tmp/seen ]; then printf 'done\nResult line\n\t•\tan item\n'; else touch $tmp/seen; echo waiting; fi ;;"
+fake "read) if [ -e $tmp/seen ]; then printf 'reply\n[result:%s]\nResult line\n\t•\tan item\n[end:%s]\n' \"\$2\" \"\$2\"; else touch $tmp/seen; echo waiting; fi ;;"
 run ask a1 10 1 <<<"Public research"
 [ "$code" = 0 ] && grep -q 'Result line' <<<"$out" && grep -q 'id a1' <<<"$out" || fail "ask: $code $out"; ok
 grep -q '^tag=a1-1$' "$W/outbox/a1.sent" && grep -q '^app=fake$' "$W/outbox/a1.sent" && [ -f "$W/outbox/a1.done" ] || fail "state files"; ok
-grep -q '^- an item$' "$W/outbox/a1.md" || fail "bullet not converted"; ok
+[ "$(cat "$W/outbox/a1.attempt")" = 1 ] || fail "attempt counter"; ok
+grep -q '^- an item$' "$W/outbox/a1.md" && ! grep -qF '[result:' "$W/outbox/a1.md" && ! grep -qF '[end:' "$W/outbox/a1.md" || fail "saved result: $(cat "$W/outbox/a1.md")"; ok
 grep -q 'Public research' "$tmp/typed" && grep -qF '[end:a1-1]' "$tmp/typed" || fail "typed message"; ok
 grep -q '^fake read a1-1$' "$tmp/calls" || fail "read arguments"; ok
-grep -q '^fake open$' "$tmp/calls" || fail "open was not called before send"; ok
+# order: open, then status (the core's own gate), then send
+grep -E '^fake (open|status|send)' "$tmp/calls" | head -n 3 | tr '\n' ' ' | grep -q '^fake open fake status fake send' || fail "open, status, send order: $(cat "$tmp/calls")"; ok
 fake ''
 
 # the app reports failure: .failed and exit 1
-fake "read) printf 'failed\nCannot do this\n' ;;"
+fake "read) printf 'reply\n[failed:%s]\nCannot do this\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
 run ask a3 5 1 <<<"x"; [ "$code" = 1 ] && grep -q 'Cannot do this' "$W/outbox/a3.failed" || fail "failed reply: $code"; ok
-# no end marker: timeout (3) with the last read state; waiting:<reason> also keeps polling
+# an empty or blank reply is a failure, never a result
+fake "read) printf 'reply\n[result:%s]\n   \n\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
+run ask e1 5 1 <<<"x"; [ "$code" = 1 ] && grep -q 'reply was empty' "$W/outbox/e1.failed" && [ ! -e "$W/outbox/e1.md" ] || fail "empty reply: $code $out"; ok
+fake "read) printf 'reply\n[failed:%s]\n[end:%s]\n' \"\$2\" \"\$2\" ;;"
+run ask e2 5 1 <<<"x"; [ "$code" = 1 ] && grep -q 'no reason given' "$W/outbox/e2.failed" || fail "empty failure: $code"; ok
+
+# the core checks the markers itself
+check_markers() { # check_markers <id> <printf body after "reply\n"> <expect: ok|bad>
+  fake "read) printf 'reply\n$2' \"\$2\" \"\$2\" \"\$2\" ;;"
+  run ask "$1" 3 1 <<<"x"
+  if [ "$3" = ok ]; then [ "$code" = 0 ] || fail "$1 should pass: $out"
+  else [ "$code" = 2 ] && [ ! -e "$W/outbox/$1.md" ] && grep -q "marker check" <<<"$out" || fail "$1 should fail the marker check: $code $out"; fi
+}
+check_markers m1 '[result:%s]\nbody\nsee [end:%s] inline\n[end:%s]\n' ok          # an inline end marker is just text
+check_markers m2 '[result:%s]\nbody\n[end:%s]\nmore after the end\n' bad    # the end marker must be the last line
+check_markers m3 '[result:%s]\npart one\n[end:%s]\npart two\n[end:%s]\n' bad  # a second end marker line
+check_markers m4 '[result:other-1]\nbody\n[end:%s]\n' bad                   # another tag's start
+check_markers m5 '[result:%s]\nbody without an end\n' bad                    # no end marker
+check_markers m6 'preface\n[result:%s]\nbody\n[end:%s]\n' bad               # start marker is not the first line
+ok
+
+# no end marker yet: timeout (3) with the last read state; waiting:<reason> also keeps polling
 fake "read) echo partial ;;"
 run ask a5 2 1 <<<"x"; [ "$code" = 3 ] && grep -q 'last read partial' <<<"$out" || fail "timeout: $code $out"; ok
 fake "read) echo waiting:start-not-visible ;;"
 run ask a6 2 1 <<<"x"; [ "$code" = 3 ] && grep -q 'last read waiting:start-not-visible' <<<"$out" || fail "waiting reason: $out"; ok
+# the old "done" read answer is not accepted
+fake "read) printf 'done\nsomething\n' ;;"
+run ask a8 3 1 <<<"x"; [ "$code" = 2 ] && [ ! -e "$W/outbox/a8.md" ] || fail "old read format accepted"; ok
 
-# a send error: exit 2, request kept, reservation released, adapter's next step and the core's hint printed
-fake "send) echo error:input-not-empty ;;"
+# a send error (nothing pressed): exit 2, request kept, reservation released, next step and hint printed
+fake "send) echo error:send-button-not-found ;;"
 run ask a2 5 1 <<<"x"
 [ "$code" = 2 ] && [ -f "$W/inbox/a2.md" ] && [ ! -e "$W/outbox/a2.sent" ] && [ ! -e "$W/outbox/a2.sending" ] || fail "send error state"; ok
-grep -q 'next step for error:input-not-empty' <<<"$out" && grep -q 'post a2 --app fake' <<<"$out" || fail "send error message: $out"; ok
+grep -q 'next step for error:send-button-not-found' <<<"$out" && grep -q 'post a2 --app fake' <<<"$out" || fail "send error message: $out"; ok
 fake ''
-run post a2; [ "$code" = 0 ] && grep -q '^tag=a2-1$' "$W/outbox/a2.sent" || fail "repost: $out"; ok
+run post a2; [ "$code" = 0 ] && grep -q '^tag=a2-2$' "$W/outbox/a2.sent" || fail "repost uses the next attempt: $out $(cat "$W/outbox/a2.sent")"; ok
 run post a2; [ "$code" = 2 ] || fail "second post of a sent id accepted"; ok
 # an adapter error with no explanation still says which adapter
 fake "send) echo error:weird ;; explain) echo '' ;;"
 echo x | "$h" new a7 >/dev/null; run post a7
 [ "$code" = 2 ] && grep -q 'the fake adapter returned error:weird' <<<"$out" || fail "unexplained error: $out"; ok
+
+# after a press, anything but "sent" is uncertain: recorded as sent, never sent again
+for r in uncertain 'garbage' ''; do
+  fake "send) echo '$r' ;;"
+  id="u$pass"; echo x | "$h" new "$id" >/dev/null
+  run post "$id"
+  [ "$code" = 2 ] && grep -q '^uncertain=1$' "$W/outbox/$id.sent" && grep -q 'may or may not have gone out' <<<"$out" || fail "send answer '$r' should be uncertain: $code $out"
+  run post "$id"; [ "$code" = 2 ] || fail "uncertain resent"
+  ok
+done
+fake ''
+
+# the core's gate before every send: status must say not frontmost and an empty input
+fake "status) printf 'ready\nfrontmost=no\ninput=text\n' ;;"
+: > "$tmp/calls"; echo x | "$h" new g1 >/dev/null; run post g1
+[ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/g1.sending" ] && grep -q 'input-not-empty' <<<"$out" || fail "gate input: $code $out"; ok
+fake "status) echo ready ;;"
+: > "$tmp/calls"; echo x | "$h" new g2 >/dev/null; run post g2
+[ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && grep -q 'did not report' <<<"$out" || fail "gate incomplete status: $code $out"; ok
+fake "status) echo not-open ;;"
+: > "$tmp/calls"; echo x | "$h" new g3 >/dev/null; run post g3
+[ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" || fail "gate not-open"; ok
+fake "status) n=\$(cat $tmp/n 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/n; if [ \$n -lt 2 ]; then printf 'ready\nfrontmost=yes\ninput=empty\n'; else printf 'ready\nfrontmost=no\ninput=empty\n'; fi ;;"
+: > "$tmp/calls"; echo x | "$h" new b1 >/dev/null
+run post b1; [ "$code" = 0 ] && [ "$(cat "$tmp/n")" = 3 ] && [ "$(grep -c '^fake send' "$tmp/calls")" = 1 ] && grep -q 'fake is in use (frontmost); waiting up to' <<<"$out" || fail "gate frontmost wait: $code $out"; ok
+fake "status) printf 'ready\nfrontmost=yes\ninput=empty\n' ;;"
+: > "$tmp/calls"; echo x | "$h" new b2 >/dev/null
+set +e; out=$(HAND_IT_OFF_BUSY_WAIT=1 HAND_IT_OFF_BUSY_POLL=1 "$h" post b2 2>&1); code=$?; set -e
+[ "$code" = 2 ] && grep -q 'stayed in use' <<<"$out" && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/b2.sent" ] && [ ! -e "$W/outbox/b2.sending" ] || fail "busy timeout: $code $out"; ok
+# busy from send itself also waits and goes through the gate again
+rm -f "$tmp/n"
+fake "send) n=\$(cat $tmp/n 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/n; if [ \$n -lt 1 ]; then echo busy:frontmost; else echo sent; fi ;;"
+: > "$tmp/calls"; echo x | "$h" new b4 >/dev/null
+run post b4; [ "$code" = 0 ] && [ "$(grep -c '^fake status' "$tmp/calls")" = 2 ] || fail "busy from send: $code $out"; ok
+# opening also waits while the app is busy
+fake "open) n=\$(cat $tmp/m 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/m; if [ \$n -lt 1 ]; then echo busy:frontmost; else echo opened; fi ;;"
+echo x | "$h" new b3 >/dev/null
+run post b3; [ "$code" = 0 ] && grep -q 'stays open' <<<"$out" || fail "open busy: $code $out"; ok
+# an open error stops before anything is typed
+fake "open) echo error:window-state-unknown ;;"
+: > "$tmp/calls"; echo x | "$h" new c1 >/dev/null
+run post c1; [ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/c1.sending" ] || fail "sent without a window"; ok
 fake ''
 
 # a reservation held by another sender blocks posting
 echo x | "$h" new s2 >/dev/null; mkdir "$W/outbox/s2.sending"
 run post s2; [ "$code" = 2 ] && grep -q 'state sending' <<<"$out" || fail "reservation"; ok
 
-# retry: the next attempt uses a new tag and the old tag's reply is never read
-fake "read) if [ \"\$2\" = r1-2 ]; then printf 'done\nsecond attempt\n'; elif [ \"\$2\" = r1-1 ]; then printf 'done\nfirst attempt\n'; else echo waiting; fi ;;"
+# retry: every attempt gets a new tag from the counter, quick retries never collide, old replies are never read
+fake "read) case \"\$2\" in r1-3) printf 'reply\n[result:%s]\nthird attempt\n[end:%s]\n' \"\$2\" \"\$2\" ;; r1-*) printf 'reply\n[result:%s]\nold attempt\n[end:%s]\n' \"\$2\" \"\$2\" ;; *) echo waiting ;; esac ;;"
 echo x | "$h" new r1 >/dev/null
 run post r1; grep -q '^tag=r1-1$' "$W/outbox/r1.sent" || fail "first tag"; ok
-grep -q 'r1 new' <<<"$("$h" retry r1)" || fail "retry state"; ok
-run post r1; grep -q '^tag=r1-2$' "$W/outbox/r1.sent" || fail "second tag"; ok
-: > "$tmp/calls"; run wait r1 5 1; grep -q 'second attempt' <<<"$out" || fail "wait read: $out"; ok
-if grep -q 'read r1-1' "$tmp/calls"; then fail "read the old tag"; fi; ok
+grep -q 'r1 new' <<<"$("$h" retry r1)" && [ -f "$W/outbox/r1.sent.attempt-1" ] || fail "retry archive name"; ok
+run post r1; "$h" retry r1 >/dev/null; run post r1    # two retries within the same second
+grep -q '^tag=r1-3$' "$W/outbox/r1.sent" && [ -f "$W/outbox/r1.sent.attempt-2" ] || fail "quick retries: $(echo "$W"/outbox/r1.*)"; ok
+: > "$tmp/calls"; run wait r1 5 1; grep -q 'third attempt' <<<"$out" || fail "wait read: $out"; ok
+if grep -qE 'read r1-[12]$' "$tmp/calls"; then fail "read an old tag"; fi; ok
+echo 'x' > "$W/outbox/r1.attempt"; run prompt r1; [ "$code" = 2 ] || fail "bad attempt file accepted"; echo 3 > "$W/outbox/r1.attempt"; ok
 
-# a read error stops without saving and says how to send again
-fake "read) echo error:reply-split ;;"
+# read errors stop without saving and say how to send again
+fake "read) echo error:end-not-last ;;"
 run ask s9 5 1 <<<"x"
-[ "$code" = 2 ] && [ ! -e "$W/outbox/s9.md" ] && grep -q 'next step for error:reply-split' <<<"$out" && grep -q 'retry s9' <<<"$out" || fail "read error: $code $out"; ok
-
-# busy: wait, then send; busy for too long: exit 2 and nothing recorded
-fake "send) n=\$(cat $tmp/n 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/n; if [ \$n -lt 2 ]; then echo busy:frontmost; else echo sent; fi ;;"
-echo x | "$h" new b1 >/dev/null
-run post b1; [ "$code" = 0 ] && [ "$(cat "$tmp/n")" = 3 ] && grep -q 'fake is in use (frontmost); waiting up to' <<<"$out" || fail "busy wait: $code $out"; ok
-fake "send) echo busy:frontmost ;;"
-echo x | "$h" new b2 >/dev/null
-set +e; out=$(HAND_IT_OFF_BUSY_WAIT=1 HAND_IT_OFF_BUSY_POLL=1 "$h" post b2 2>&1); code=$?; set -e
-[ "$code" = 2 ] && grep -q 'stayed in use' <<<"$out" && [ ! -e "$W/outbox/b2.sent" ] && [ ! -e "$W/outbox/b2.sending" ] || fail "busy timeout: $code $out"; ok
-# opening also waits while the app is busy
-fake "open) n=\$(cat $tmp/m 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/m; if [ \$n -lt 1 ]; then echo busy:frontmost; else echo opened; fi ;;"
-echo x | "$h" new b3 >/dev/null
-run post b3; [ "$code" = 0 ] && grep -q 'stays open' <<<"$out" || fail "open busy: $code $out"; ok
-# an open error stops before anything is typed
-fake "open) echo error:channel-not-found ;;"
-: > "$tmp/calls"; echo x | "$h" new c1 >/dev/null
-run post c1; [ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/c1.sending" ] || fail "sent without a window"; ok
-
-# uncertain send: recorded as sent so it is never sent twice
-fake "send) echo uncertain ;;"
-echo x | "$h" new u1 >/dev/null
-run post u1; [ "$code" = 2 ] && grep -q '^uncertain=1$' "$W/outbox/u1.sent" || fail "uncertain: $code $out"; ok
-run post u1; [ "$code" = 2 ] || fail "uncertain resent"; ok
+[ "$code" = 2 ] && [ ! -e "$W/outbox/s9.md" ] && grep -q 'next step for error:end-not-last' <<<"$out" && grep -q 'retry s9' <<<"$out" || fail "read error: $code $out"; ok
 fake ''
+
+# only bundled adapters: no setting, symlink, or odd name can load another one
+mkdir -p "$tmp/outside/evil"; printf '#!/bin/sh\necho sent\n' > "$tmp/outside/evil/adapter.sh"; chmod +x "$tmp/outside/evil/adapter.sh"
+echo x | "$h" new x1 >/dev/null
+set +e; out=$(HAND_IT_OFF_ADAPTER_DIR="$tmp/outside" "$h" post x1 --app evil 2>&1); code=$?; set -e
+[ "$code" = 2 ] && grep -q 'unknown app "evil"' <<<"$out" || fail "adapter dir setting honoured: $out"; ok
+ln -s "$tmp/outside/evil" "$A/evil"
+run post x1 --app evil; [ "$code" = 2 ] && grep -q 'unknown app' <<<"$out" || fail "symlinked adapter folder loaded"; ok
+rm "$A/evil"; mkdir "$A/evil"; ln -s "$tmp/outside/evil/adapter.sh" "$A/evil/adapter.sh"
+run post x1 --app evil; [ "$code" = 2 ] && grep -q 'unknown app' <<<"$out" || fail "symlinked adapter.sh loaded"; ok
+rm -r "$A/evil"; fake Upper ''
+run post x1 --app Upper; [ "$code" = 2 ] && grep -q 'unknown app' <<<"$out" || fail "uppercase name loaded"; ok
+rm -r "$A/Upper"
+run post x1 --app '../x'; [ "$code" = 2 ] && grep -q 'unknown app' <<<"$out" || fail "path as app"; ok
 
 # --app picks the adapter (before or after the command); wait uses the app recorded at send time
 fake other ''
@@ -134,16 +198,15 @@ echo x | "$h" new p2 >/dev/null
 run --app=other post p2; [ "$code" = 0 ] && grep -q '^app=other$' "$W/outbox/p2.sent" || fail "--app= before"; ok
 : > "$tmp/calls"; run wait p1 1 1
 grep -q '^other read p1-1$' "$tmp/calls" && ! grep -q '^fake read' "$tmp/calls" || fail "wait used the wrong app: $(cat "$tmp/calls")"; ok
-run post p1 --app nope; [ "$code" = 2 ] && grep -q 'unknown app "nope". Available: fake,other' <<<"$out" || fail "unknown app: $out"; ok
-run post p1 --app '../x'; [ "$code" = 2 ] && grep -q 'unknown app' <<<"$out" || fail "path as app"; ok
-# an adapter that is not implemented stops before anything is reserved or typed
+run post p1 --app nope; [ "$code" = 2 ] && grep -q 'unknown app "nope". Available:' <<<"$out" || fail "unknown app: $out"; ok
+# an adapter that is not implemented stops before anything is typed
 fake later "template) echo error:not-implemented ;; explain) echo 'Later is not implemented yet.' ;;"
 echo x | "$h" new l1 >/dev/null
 run post l1 --app later; [ "$code" = 2 ] && grep -q 'not implemented yet' <<<"$out" && [ ! -e "$W/outbox/l1.sending" ] && [ ! -e "$W/outbox/l1.sent" ] || fail "not implemented: $out"; ok
 
 # .done without a result: exit 4, then retry
 echo x | "$h" new t4 >/dev/null; touch "$W/outbox/t4.done"
-run wait t4 5 1; [ "$code" = 4 ] || fail "done without result: $code $out"; ok
+run wait t4 5 1; [ "$code" = 4 ] || fail "done without result: $code"; ok
 grep -q 't4 new' <<<"$("$h" retry t4)" || fail "retry after done"; ok
 run wait t4 1 1; [ "$code" = 2 ] && grep -q 'post t4' <<<"$out" || fail "wait on an unsent id"; ok
 
@@ -170,8 +233,8 @@ fake "check) echo 'fake: not ready'; exit 1 ;;"
 run check; [ "$code" = 1 ] && grep -q 'not ready' <<<"$out" || fail "check not ready"; ok
 fake ''
 
-# help lists the adapters; status lists requests with their app
-grep -q 'other: Fake app' <<<"$("$h" help)" || fail "help apps"; ok
+# help lists the bundled adapters (the real ones too); status lists requests with their app
+help=$("$h" help); grep -q 'other: Fake app' <<<"$help" && grep -q '  duet: ' <<<"$help" || fail "help apps"; ok
 grep -q '^a1 done fake$' <<<"$("$h" status)" || fail "status"; ok
 
 echo "core: all $pass checks passed"

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Checks every adapter in skills/hand-it-off/adapters against the interface in docs/adapters.md.
-# Apps are never touched: osascript is replaced by a fake that reports the app as not running.
+# shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
+# Apps are never touched: osascript is replaced by a fake. It first reports the app as not running, then
+# a usable window, so status, send, and read are checked on both paths.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -9,7 +11,18 @@ export HAND_IT_OFF_OSASCRIPT="$tmp/osa"
 echo request > "$tmp/msg"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 n=0
-code_re='^(ready|opened|not-open|sent|uncertain|waiting|waiting:[a-z0-9-]+|partial|done|failed|busy:[a-z0-9-]+|error:[a-z0-9-]+)$'
+code_re='^(ready|opened|not-open|sent|uncertain|waiting|waiting:[a-z0-9-]+|partial|reply|busy:[a-z0-9-]+|error:[a-z0-9-]+)$'
+for mode in down up; do
+if [ "$mode" = up ]; then
+  cat > "$tmp/osa" <<'EOF2'
+#!/bin/sh
+case $(basename "$1") in
+  open.applescript) if [ "$4" = status ]; then printf 'standalone\nfrontmost=no\ninput=empty\n'; else echo already-open; fi ;;
+  send.applescript) echo sent ;;
+  read.applescript) printf 'reply\n[result:%s]\nbody\n[end:%s]\n' "$2" "$2" ;;
+esac
+EOF2
+fi
 for dir in "$repo"/skills/hand-it-off/adapters/*/; do
   app=$(basename "$dir"); ad="$dir/adapter.sh"
   [[ $app =~ ^[a-z0-9-]+$ ]] || fail "$app: adapter folder names are lowercase letters, digits, and -"
@@ -25,6 +38,12 @@ for dir in "$repo"/skills/hand-it-off/adapters/*/; do
     [ "$rc" = 0 ] || fail "$app $c: exit $rc (commands exit 0 and report in the result line)"
     first=${out%%$'\n'*}
     [[ $first =~ $code_re ]] || fail "$app $c: bad result line '$first'"
+    # status adds frontmost= and input= lines only after ready; other commands print one line, except a read reply
+    if [ "$c" = status ] && [ "$first" = ready ]; then
+      grep -qE '^frontmost=(yes|no)$' <<<"$out" && grep -qE '^input=(empty|text|unknown)$' <<<"$out" || fail "$app status: ready without frontmost= and input= lines"
+    elif [ "$first" != reply ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" != 1 ]; then
+      fail "$app $c: more than one line after $first"
+    fi
     case $first in
       error:*|busy:*) [ -n "$("$ad" explain "$first")" ] || fail "$app: no explanation for $first" ;;
     esac
@@ -32,7 +51,8 @@ for dir in "$repo"/skills/hand-it-off/adapters/*/; do
   done
   set +e; "$ad" check >/dev/null 2>&1; rc=$?; set -e
   [ "$rc" = 0 ] || [ "$rc" = 1 ] || fail "$app check: exit $rc"
-  echo "adapter $app: ok"
+  echo "adapter $app ($mode): ok"
+done
 done
 [ "$n" -gt 0 ] || fail "no adapters found"
 echo "adapters: $n interface checks passed"

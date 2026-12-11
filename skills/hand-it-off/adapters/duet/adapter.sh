@@ -3,6 +3,7 @@
 # Interface: docs/adapters.md. Settings (environment only; the core exports config file values):
 #   HAND_IT_OFF_DUET_CHANNEL  dedicated Duet channel, used as its window title   default hand-it-off
 #   HAND_IT_OFF_DUET_APP_ID   Duet bundle id                                    default com.anthropic.aibo.macOS
+#   HAND_IT_OFF_OSA_TIMEOUT   seconds one AppleScript may run before it is killed  default 30
 #   HAND_IT_OFF_OSASCRIPT     replaces osascript in tests
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -10,7 +11,24 @@ CHANNEL=${HAND_IT_OFF_DUET_CHANNEL:-hand-it-off}
 APP_ID=${HAND_IT_OFF_DUET_APP_ID:-com.anthropic.aibo.macOS}
 OSA=${HAND_IT_OFF_OSASCRIPT:-osascript}
 
-osa() { "$OSA" "$here/$1" "${@:2}" 2>&1 || true; }
+TIMEOUT=${HAND_IT_OFF_OSA_TIMEOUT:-30}
+
+# osa <script> <args...>: run one AppleScript with a time limit. Prints its output; on the limit prints
+# error:timeout. The script runs in its own process group, and the whole group is killed when time is up.
+osa() {
+  local out rc
+  set +e
+  # shellcheck disable=SC2016  # perl code, not shell
+  out=$(perl -e '
+    my $t = shift; my $p = fork; defined $p or exit 127;
+    if (!$p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    $SIG{ALRM} = sub { kill "KILL", -$p; kill "KILL", $p; exit 142 };
+    alarm $t; waitpid($p, 0); alarm 0;
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8);' "$TIMEOUT" "$OSA" "$here/$1" "${@:2}" 2>&1)
+  rc=$?
+  set -e
+  if [ "$rc" = 142 ]; then echo "error:timeout"; else printf '%s\n' "$out"; fi
+}
 
 code() { # map the AppleScript output (first line) to an interface result code
   case $1 in
@@ -18,12 +36,12 @@ code() { # map the AppleScript output (first line) to an interface result code
     *"-1719"*|*"-25211"*|*assistive*|*"보조 접근"*|*"손쉬운 사용"*) echo error:accessibility ;;
     error:duet-in-use|busy:duet-in-use) echo busy:frontmost ;;
     busy:input-not-empty) echo error:input-not-empty ;;
-    error:still-in-input) echo uncertain ;;
     already-open|standalone) echo ready ;;
     tabbed) echo error:channel-tabbed ;;
     ambiguous) echo error:ambiguous-window ;;
+    unknown) echo error:window-state-unknown ;;
     error:start-not-visible) echo waiting:start-not-visible ;;
-    opened|not-open|sent|waiting|partial|error:*) echo "$1" ;;
+    opened|not-open|sent|uncertain|waiting|partial|error:*) echo "$1" ;;
     *) echo "error:unexpected" ;;
   esac
 }
@@ -34,14 +52,26 @@ cmd=${1:-}; shift || true
 case $cmd in
   about) echo "Claude Duet (unofficial): supported; channel \"$CHANNEL\"" ;;
   template) cat "$here/reply.md" ;;
-  status) r=$(osa open.applescript "$APP_ID" "$CHANNEL" status); code "${r%%$'\n'*}" ;;
+  status)
+    r=$(osa open.applescript "$APP_ID" "$CHANNEL" status)
+    c=$(code "${r%%$'\n'*}")
+    echo "$c"
+    # for a usable window, pass on the frontmost and input lines the core checks before every send
+    [ "$c" != ready ] || printf '%s\n' "$r" | grep -E '^(frontmost|input)=' || true ;;
   open) r=$(osa open.applescript "$APP_ID" "$CHANNEL"); code "${r%%$'\n'*}" ;;
-  send) r=$(osa send.applescript "${1:?send <file>}" "$APP_ID" "$CHANNEL"); code "${r%%$'\n'*}" ;;
+  send)
+    # send.applescript writes "pressing" to the marker right before it presses Send. After that point any
+    # failure, including a timeout or a crash, is uncertain: the message may have gone out.
+    mark=$(mktemp); trap 'rm -f "$mark"' EXIT
+    r=$(osa send.applescript "${1:?send <file>}" "$APP_ID" "$CHANNEL" "$mark")
+    c=$(code "${r%%$'\n'*}")
+    if [ -s "$mark" ] && [ "$c" != sent ]; then c=uncertain; fi
+    echo "$c" ;;
   read)
     r=$(osa read.applescript "${1:?read <tag>}" "$APP_ID" "$CHANNEL")
     head=${r%%$'\n'*}
     case $head in
-      done|failed) printf '%s\n' "$r" ;;   # body follows on the next lines
+      reply) printf '%s\n' "$r" ;;   # the raw reply follows on the next lines
       *) code "$head" ;;
     esac ;;
   check)
@@ -77,6 +107,10 @@ case $cmd in
       send-button-not-found|send-not-button) echo "the Send button (identifier Send) was not found; the typed text was cleared and nothing was sent. A Duet update may have changed the identifiers." ;;
       mail-button-refused) echo "the button found carries an email recipient or draft marker, so it was not pressed and the typed text was cleared. Look at the Duet window." ;;
       messages-not-found) echo "the message list (identifier chat-collection-view) was not found in \"$CHANNEL\"." ;;
+      window-state-unknown) echo "could not tell whether the window \"$CHANNEL\" is a window of its own or a tab, so nothing was sent or read. Look at the Duet window and run again." ;;
+      timeout) echo "a Duet script did not finish within ${TIMEOUT}s and was stopped; nothing was pressed. Check that Duet responds (HAND_IT_OFF_OSA_TIMEOUT sets the limit), then run again." ;;
+      input-changed) echo "the text in the input box changed between typing and sending, so Send was not pressed. Someone may be typing in the \"$CHANNEL\" window. Look at it, then run again." ;;
+      end-not-last) echo "the end marker was not the last line of Duet's message, so nothing was saved. Ask for a reply that ends with the end marker line, then run retry and post again." ;;
       reply-split|reply-boundary|duplicate-tag) echo "the reply did not end inside one Duet message, so nothing was saved. Duet splits replies with code blocks, or another message got in between. Ask for a reply without code blocks, then run retry and post again." ;;
       unexpected) echo "the Duet scripts returned something unexpected. Look at the Duet window and run again." ;;
       *) echo "" ;;

@@ -55,11 +55,13 @@ If `hand-it-off.sh check --app duet` exits non-zero, walk the user through these
 ## What the scripts do and never do
 
 - Only the app's dedicated window is used (for Duet, the window titled exactly the channel name). If it is missing, attached as a tab, or more than one window has that title, nothing is sent or read; it never falls back to the main conversation. The main window's view is never changed.
-- The dedicated window is opened once and reused. The scripts never close it.
+- The dedicated window is opened only when it is missing, then reused. The scripts never close it.
 - While the app is the frontmost app, the scripts wait (up to `HAND_IT_OFF_BUSY_WAIT`, default 300 s). If the input box already has text, they stop and never overwrite it.
+- Right before every send, the core asks the adapter for the app's state and sends only if the app is not frontmost and the input box is empty. Right before pressing, the adapter checks again that the input holds exactly the typed text.
 - The send button is found by accessibility identifier inside the dedicated window's composer. Buttons that act outside the conversation are refused; for Duet, a button marked with an email recipient or draft (English or Korean labels) is never pressed. Approval cards are never clicked.
-- Each send gets a new tag `<id>-<attempt>`. The app is asked to start the reply with `[result:<tag>]` (or `[failed:<tag>]`) and end it with `[end:<tag>]`. Only that one message is read; user messages, other tags, other messages, and buttons are skipped. Reading never clicks, types, or scrolls.
-- `outbox/<id>.sending` (a directory) and `outbox/<id>.sent` keep an id from being sent twice. If send was pressed but the app did not confirm it, the id is recorded as sent (uncertain) and not resent.
+- Each send gets a new tag `<id>-<attempt>`. The app is asked to start the reply with `[result:<tag>]` (or `[failed:<tag>]`) and end it with `[end:<tag>]`. Only that one message is read; user messages, other tags, other messages, and buttons are skipped. The end marker counts only as the message's last line, and the core checks both markers again before it saves. An empty reply is saved as a failure. Reading never clicks, types, or scrolls.
+- `outbox/<id>.sending` (a directory) and `outbox/<id>.sent` keep an id from being sent twice. If anything goes wrong after send was pressed (including a timeout), the id is recorded as sent (uncertain) and not resent. Each attempt's tag comes from a counter in `outbox/<id>.attempt` that only grows.
+- Every call into the app has a time limit (`HAND_IT_OFF_OSA_TIMEOUT`, default 30 s).
 
 ## Settings
 
@@ -72,6 +74,7 @@ Environment variables win over `~/.config/hand-it-off/config` (`KEY=VALUE` lines
 | `HAND_IT_OFF_BUSY_WAIT` | `300` (seconds) |
 | `HAND_IT_OFF_DUET_CHANNEL` | `hand-it-off` |
 | `HAND_IT_OFF_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
+| `HAND_IT_OFF_OSA_TIMEOUT` | `30` (seconds per AppleScript call) |
 
 ## Limits
 
