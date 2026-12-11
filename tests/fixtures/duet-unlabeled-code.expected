@@ -1,0 +1,34 @@
+[result:t-1]
+Here is what the VM shows.
+	1. 	Connectors: none.
+	2. 	VM checks (secrets redacted, nothing changed):
+
+```
+$ which git gh
+/usr/bin/git
+/usr/local/bin/gh
+$ git --version
+git version 2.43.0
+$ gh auth status
+github.com
+  X Failed to log in to github.com using token (EXAMPLE_TOKEN)
+  - Active account: true
+$ git config --global --list
+user.name=Example
+user.email=dev@example.com
+commit.gpgsign=true
+$ ls -la ~/.ssh
+/home/example/.ssh: (empty)
+$ env | grep -i example_
+EXAMPLE_TOKEN=<redacted>
+EXAMPLE_CONFIG_KEY_0..2 / EXAMPLE_CONFIG_VALUE_0..2=<redacted>
+$ git ls-remote https://example.com/octo/hello.git | head -2
+7fd1a60b01f91b314f59955a4e4d4e80d8edf11d	HEAD
+7fd1a60b01f91b314f59955a4e4d4e80d8edf11d	refs/heads/master
+```
+
+The VM can read public repos over HTTPS.
+	3. 	Persistence:
+	•	The VM is reset after a while.
+
+[end:t-1]

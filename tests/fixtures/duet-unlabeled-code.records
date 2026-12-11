@@ -1,0 +1,10 @@
+AXStaticText		Claude, 03:46, 59개 중 56번째	[result:t-1]\nHere is what the VM shows.		
+AXStaticText			\t1. \tConnectors: none.\n\t2. \tVM checks (secrets redacted, nothing changed):		
+AXStaticText			Claude, 03:46, 59개 중 57번째		
+AXTextArea		일반 텍스트	$ which git gh\n/usr/bin/git\n/usr/local/bin/gh\n$ git --version\ngit version 2.43.0\n$ gh auth status\ngithub.com\n  X Failed to log in to github.com using token (EXAMPLE_TOKEN)\n  - Active account: true\n$ git config --global --list\nuser.name=Example\nuser.email=dev@example.com\ncommit.gpgsign=true\n$ ls -la ~/.ssh\n/home/example/.ssh: (empty)\n$ env | grep -i example_\nEXAMPLE_TOKEN=<redacted>\nEXAMPLE_CONFIG_KEY_0..2 / EXAMPLE_CONFIG_VALUE_0..2=<redacted>\n$ git ls-remote https://example.com/octo/hello.git | head -2\n7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\tHEAD\n7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\trefs/heads/master		
+AXButton		코드 복사			
+AXButton		코드 복사			
+AXButton		코드 복사			
+AXStaticText		Claude, 03:46, 59개 중 58번째	The VM can read public repos over HTTPS.		
+AXStaticText			\t3. \tPersistence:\n\t•\tThe VM is reset after a while.		
+AXStaticText		Claude, 03:46, 59개 중 59번째	[end:t-1]		

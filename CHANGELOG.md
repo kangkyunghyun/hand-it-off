@@ -4,6 +4,12 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 When you change README.md, change README.ko.md in the same commit (see AGENTS.md).
 
+## Unreleased
+
+### Fixed
+
+- Duet: a reply with a code block that has no language label (for example a terminal session in a plain ```` ``` ```` fence) failed with `reply-boundary`. Duet shows such a block as a text area right in the message list, not inside a scroll area like a labelled block, and the reader took it for an unknown element. It now comes back inside a plain code fence; a marker inside it is still an error.
+
 ## 0.1.2 (2026-12-12)
 
 ### Added
