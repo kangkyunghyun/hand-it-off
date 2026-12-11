@@ -130,7 +130,7 @@ fake ''
 # the core's gate before every send: status must say not frontmost and an empty input
 fake "status) printf 'ready\nfrontmost=no\ninput=text\n' ;;"
 : > "$tmp/calls"; echo x | "$h" new g1 >/dev/null; run post g1
-[ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/img1.sending" ] && grep -q 'input-not-empty' <<<"$out" || fail "gate input: $code $out"; ok
+[ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/g1.sending" ] && grep -q 'input-not-empty' <<<"$out" || fail "gate input: $code $out"; ok
 fake "status) echo ready ;;"
 : > "$tmp/calls"; echo x | "$h" new g2 >/dev/null; run post g2
 [ "$code" = 2 ] && ! grep -q '^fake send' "$tmp/calls" && grep -q 'did not report' <<<"$out" || fail "gate incomplete status: $code $out"; ok
@@ -412,14 +412,74 @@ HAND_IT_OFF_MAX_IMAGE_BYTES=100 run ask img1 5 1 <<<"x"
 [ "$code" = 0 ] || fail "images ask: $code $out"; ok
 r="$W/outbox/img1.md"
 grep -qF '<rect width="3" height="9"/>' "$W/outbox/img1/bars-img1-1.svg" && grep -q '^- saved: .*/bars-img1-1.svg ([0-9]* bytes)$' "$r" || fail "svg: $(cat "$r")"; ok
-[ -f "$W/outbox/img1/risky-img1-1.svg" ] && grep -q 'risky-img1-1.svg (.*warning: it contains a script or an external reference' "$r" || fail "svg warning: $(cat "$r")"; ok
+[ -f "$W/outbox/img1/risky-img1-1.svg" ] && grep -q 'risky-img1-1.svg (.*warning: it contains an external href or src. Do not open it in a browser; check it in an image viewer first$' "$r" || fail "svg warning: $(cat "$r")"; ok
 printf '%s' "$png" | base64 --decode | cmp -s - "$W/outbox/img1/dot-img1-1.png" && grep -q '^- saved: .*/dot-img1-1.png (70 bytes)$' "$r" || fail "png: $(cat "$r")"; ok
-[ ! -e "$W/outbox/img1/fake-img1-1.jpg" ] && grep -q '^- not saved: fake-img1-1.jpg does not start with the jpg file signature$' "$r" || fail "signature: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/fake-img1-1.jpg" ] && grep -q '^- not saved: fake-img1-1.jpg does not start with the JPEG signature$' "$r" || fail "signature: $(cat "$r")"; ok
 [ ! -e "$W/outbox/img1/bad-img1-1.png" ] && grep -q '^- not saved: bad-img1-1.png is not valid base64$' "$r" || fail "invalid base64: $(cat "$r")"; ok
-[ ! -e "$W/outbox/img1/big-img1-1.png" ] && grep -q '^- not saved: big-img1-1.png is larger than 100 bytes' "$r" || fail "size limit: $(cat "$r")"; ok
+[ ! -e "$W/outbox/img1/big-img1-1.png" ] && grep -q '^- not saved: big-img1-1.png is too large (more than 100 bytes)' "$r" || fail "size limit: $(cat "$r")"; ok
 grep -q '^<svg xmlns' "$W/outbox/img1/enc-img1-1.svg" && grep -q '^- saved: .*/enc-img1-1.svg ([0-9]* bytes)$' "$r" || fail "base64 svg: $(cat "$r")"; ok
 [ ! -e "$W/outbox/img1/notsvg-img1-1.svg" ] && grep -q '^- not saved: notsvg-img1-1.svg does not start with an <svg' "$r" || fail "svg check: $(cat "$r")"; ok
 [ ! -e "$W/outbox/img1/other-g0-1.png" ] && grep -qF '[file:other-g0-1.png;base64]' "$r" && ! grep -qF 'dot-img1-1.png;base64' "$r" || fail "other tag image: $(cat "$r")"; ok
+# an SVG warning sees through entities, case, and line breaks; fragments and embedded raster data: URLs are fine
+svgcase() { # svgcase <name> <svg text> <expected warning part, or "none">
+  printf '[result:TAG]\n[file:%s-TAG.svg]\n%s\n[end-file:%s-TAG.svg]\n[end:TAG]\n' "$1" "$2" "$1" > "$tmp/reply.txt"
+  run ask "sv-$1" 5 1 <<<"x"
+  local line; line=$(grep "/$1-sv-$1-1.svg (" "$W/outbox/sv-$1.md") || fail "svg $1 not saved: $(cat "$W/outbox/sv-$1.md")"
+  if [ "$3" = none ]; then grep -qv 'warning' <<<"$line" || fail "svg $1 false warning: $line"
+  else grep -qF "warning: it contains $3" <<<"$line" || fail "svg $1: want $3, got: $line"; fi
+}
+svgcase hex '<svg><image href="&#x68;ttps://e.example/a.png"/></svg>' 'an external href or src'
+svgcase dec '<svg><image href="&#104;ttps://e.example/a.png"/></svg>' 'an external href or src'
+svgcase amp '<svg><image href="&amp;#x68;ttps://e.example/a.png"/></svg>' 'an external href or src'
+svgcase upper '<SVG><IMAGE XLINK:HREF="//e.example/a.png"/></SVG>' 'an external href or src'
+svgcase js '<svg><a href="java&#9;script&colon;alert(1)">x</a></svg>' 'an external href or src'
+svgcase rel '<svg><image src="a.png"/></svg>' 'an external href or src'
+svgcase datahtml '<svg><a href="data:text/html,x">x</a></svg>' 'an external href or src'
+svgcase onload '<svg OnLoad="x()"></svg>' 'an event handler'
+svgcase script '<svg><ScRiPt>x</script></svg>' 'a script'
+svgcase url '<svg><rect style="fill:url( &quot;https://e.example/p&quot;)"/></svg>' 'an external url()'
+svgcase import '<svg><style>@import "x.css";</style></svg>' '@import'
+svgcase fo '<svg><foreignObject><iframe src="#x"></iframe></foreignObject></svg>' '<foreignobject>, <iframe>'
+svgcase embed '<svg><embed/><object></object></svg>' '<embed>, <object>'
+svgcase clean '<svg><defs><linearGradient id="g"/></defs><rect fill="url(#g)"/><use href="#g"/><image href="data:image/png;base64,iVBO"/></svg>' none
+
+# an id never leads out of inbox/ or outbox/: no ".", "..", leading dot, or slash, in any command
+for bad in . .. .hidden a/b ../x; do
+  run ask "$bad" 5 1 <<<"x"; [ "$code" = 2 ] && grep -q 'may not start with' <<<"$out" || fail "ask accepted id '$bad': $code $out"; ok
+done
+for c in post wait retry prompt; do run "$c" ..; [ "$code" = 2 ] || fail "$c accepted id ..: $code $out"; ok; done
+[ ! -e "$W/inbox/..md" ] && [ ! -e "$W/outbox/..md" ] && [ ! -e "$W/inbox/.hidden.md" ] && [ -z "$(find "$W" -name '*.done' -path '*/.*')" ] || fail "a dot id left files"; ok
+# outbox/<id> that is a link to somewhere else is never written through
+mkdir "$tmp/elsewhere"; ln -s "$tmp/elsewhere" "$W/outbox/ln1"
+printf '[result:TAG]\n[file:a-TAG.md]\nx\n[end-file:a-TAG.md]\n[end:TAG]\n' > "$tmp/reply.txt"
+run ask ln1 5 1 <<<"x"
+[ -z "$(ls "$tmp/elsewhere")" ] && grep -q "^- not saved: $W/outbox/ln1 is not a folder inside" "$W/outbox/ln1.md" && [ -L "$W/outbox/ln1" ] || fail "linked outbox folder: $(cat "$W/outbox/ln1.md")"; ok
+
+# base64 size: decoded at most HAND_IT_OFF_MAX_IMAGE_BYTES; a longer section is dropped while it is read, so the
+# decoder never sees more than the longest allowed base64 (here (100 + 2) / 3 * 4 + 4 = 140 characters)
+mkdir "$tmp/bin"; real64=$(command -v base64)
+printf '#!/bin/sh\ntee "%s/b64.in" | "%s" "$@"\n' "$tmp" "$real64" > "$tmp/bin/base64"; chmod +x "$tmp/bin/base64"
+pngof() { { printf '\211PNG\r\n\032\n'; head -c $(( $1 - 8 )) /dev/zero; } | "$real64" | tr -d '\n'; }
+sizecase() { # sizecase <id> <base64 text> <saved|too large> [lines]
+  { printf '[result:TAG]\n[file:s-TAG.png;base64]\n'; if [ -n "${4:-}" ]; then fold -w 76 <<<"$2"; else printf '%s\n' "$2"; fi
+    printf '[end-file:s-TAG.png;base64]\n[end:TAG]\n'; } > "$tmp/reply.txt"
+  rm -f "$tmp/b64.in"
+  PATH="$tmp/bin:$PATH" HAND_IT_OFF_MAX_IMAGE_BYTES=100 run ask "$1" 30 1 <<<"x"
+  [ "$code" = 0 ] && grep -q "s-$1-1.png.*$3" <<<"$(sed 's/(.*bytes)/saved/' "$W/outbox/$1.md")" || fail "size $1: $code $(cat "$W/outbox/$1.md")"; ok
+  [ ! -e "$tmp/b64.in" ] || [ "$(wc -c < "$tmp/b64.in")" -le 140 ] || fail "size $1: the decoder got $(wc -c < "$tmp/b64.in") bytes"; ok
+}
+sizecase z100 "$(pngof 100)" saved
+sizecase z101 "$(pngof 101)" 'too large'
+sizecase z103 "$(pngof 103)" 'too large'
+sizecase z200 "$(pngof 200)" 'too large'
+huge=$(head -c 3000000 /dev/zero | "$real64" | tr -d '\n')
+sizecase zhuge "$huge" 'too large'
+sizecase zhugel "$huge" 'too large' lines
+grep -q 'dropped while reading' "$W/outbox/zhugel.md" && [ ! -e "$tmp/b64.in" ] || fail "a huge section reached the decoder"; ok
+# padding only at the end
+printf '[result:TAG]\n[file:p-TAG.png;base64]\nAA==\nAAAA\n[end-file:p-TAG.png;base64]\n[end:TAG]\n' > "$tmp/reply.txt"
+run ask pad1 5 1 <<<"x"; grep -q '^- not saved: p-pad1-1.png is not valid base64$' "$W/outbox/pad1.md" || fail "padding: $(cat "$W/outbox/pad1.md")"; ok
+
 # a reply without sections is saved as it is, with no folder and no list
 printf '[result:TAG]\nplain answer\n[end:TAG]\n' > "$tmp/reply.txt"
 run ask f3 5 1 <<<"x"
