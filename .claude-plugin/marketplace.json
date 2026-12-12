@@ -1,5 +1,5 @@
 {
-  "name": "hand-it-off",
+  "name": "hio",
   "owner": {
     "name": "kangkyunghyun"
   },
@@ -8,7 +8,7 @@
   },
   "plugins": [
     {
-      "name": "hand-it-off",
+      "name": "hio",
       "source": "./",
       "description": "Hand a task to an agent app on this Mac (Claude Duet now) and bring back its reply. Unofficial; not affiliated with Anthropic or Meta. macOS only.",
       "license": "MIT",
@@ -20,7 +20,7 @@
         "claude-duet"
       ],
       "skills": [
-        "./skills/hand-it-off"
+        "./skills/hio"
       ]
     }
   ]

@@ -6,6 +6,19 @@ When you change README.md, change README.ko.md in the same commit (see AGENTS.md
 
 ## Unreleased
 
+### Changed
+
+- Renamed to hio (hio, hand it off). The command is `hio`, the skill is `hio`, settings are `HIO_*`, the config file is `~/.config/hio/config`, the work folder is `~/.local/share/hio`, and the suggested clone folder is `~/.hio`. The repository moved to `kangkyunghyun/hio`; the old address redirects.
+- The Claude Code plugin and the Gemini CLI extension are named `hio`.
+
+### Kept for existing installs
+
+- `hand-it-off` still runs `hio` with the same arguments and prints one line saying so. It will be removed in a later release.
+- `HAND_IT_OFF_*` settings still work, in the environment and in the config file; `HIO_*` wins.
+- The first run moves `~/.config/hand-it-off/config` and `~/.local/share/hand-it-off` to the new paths if those do not exist yet. A failed move leaves the old files in place and uses them.
+- `install.sh` removes skill links under the old name that point into the checkout; `uninstall.sh` also removes the old command link.
+- The default Duet channel stays `hand-it-off`, and the request line Duet sees still starts with `[hand-it-off request`, so existing channels and requests sent before the update keep working.
+
 ## 0.1.3 (2026-12-12)
 
 ### Fixed

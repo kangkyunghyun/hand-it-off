@@ -1,0 +1,801 @@
+#!/usr/bin/env bash
+# hio: hand a task to an agent app on this Mac and save its tagged reply. macOS only.
+# App-neutral core. Each app is an adapter in ../adapters/<app>/adapter.sh (see docs/adapters.md).
+# Unofficial; not affiliated with any app vendor.
+#
+# Settings (environment first, then the config file, then defaults):
+#   HIO_APP        adapter to use when --app is not given          default duet
+#   HIO_WORKDIR    work folder for requests and results             default ~/.local/share/hio
+#   HIO_BUSY_WAIT  seconds to wait while the app is in use          default 300
+#   HIO_CONFIG     config file with KEY=VALUE lines (never run)     default ~/.config/hio/config
+#   HIO_MAX_IMAGE_BYTES  largest base64 image saved from a reply      default 524288
+#   HIO_<APP>_*    adapter settings, for example HIO_DUET_CHANNEL
+#
+# Files in the work folder:
+#   inbox/<id>.md        request
+#   outbox/<id>.sending  send in progress (a directory, so only one sender wins)
+#   outbox/<id>.sent     sent; records the app and the tag of this attempt
+#   outbox/<id>.md       result
+#   outbox/<id>/         text files the reply carried (see save_files)
+#   outbox/<id>.read     how the result was read: the adapter's fields (for Duet, the messages joined), and its size;
+#                        after a read that failed, the error and the adapter's fields
+#   outbox/<id>.done     result complete (always written after the result)
+#   outbox/<id>.failed   the app could not do it; one line with the reason
+set -euo pipefail
+
+NAME=hio
+VAR=HIO   # prefix of every setting name
+
+hint=""
+die() { echo "$NAME: $*" >&2; [ -z "$hint" ] || echo "$NAME: $hint" >&2; exit 2; }
+note() { echo "$NAME: $*" >&2; }
+
+# This tool used to be called hand-it-off. Its settings (HAND_IT_OFF_*, in the environment or the config file) still
+# work: each counts as its HIO_* name unless that is set. Its config file and work folder are moved once.
+OLD_NAME=hand-it-off OLD_VAR=HAND_IT_OFF
+
+# migrate <old> <new>: print the path to use. If <new> does not exist and <old> does, move <old> there: copy it into a
+# new, uniquely named temporary folder next to <new>, rename the copy into place, check that <new> matches <old>, and
+# only then remove <old>. If any step fails, <old> is left untouched and used for this run.
+migrate() {
+  local old=$1 new=$2 tmp="" moved=0
+  if [ -e "$new" ] || [ -L "$new" ] || [ ! -e "$old" ]; then printf '%s' "$new"; return 0; fi
+  if mkdir -p "$(dirname "$new")" 2>/dev/null && tmp=$(mktemp -d "$(dirname "$new")/.$NAME-moving.XXXXXX" 2>/dev/null) &&
+    cp -Rp "$old" "$tmp/copy" 2>/dev/null && [ ! -e "$new" ] && mv "$tmp/copy" "$new" 2>/dev/null && moved=1 &&
+    diff -r "$old" "$new" >/dev/null 2>&1; then
+    rmdir "$tmp" 2>/dev/null || true
+    if rm -rf "$old" 2>/dev/null; then note "moved $old to $new ($OLD_NAME is now $NAME)"
+    else note "copied $old to $new ($OLD_NAME is now $NAME); $old could not be removed, so remove it yourself"; fi
+    printf '%s' "$new"
+  else
+    [ -z "$tmp" ] || rm -rf "$tmp" 2>/dev/null || true
+    # our copy reached <new> but does not match <old>: remove it, so the next run tries again from <old>
+    [ "$moved" = 0 ] || rm -rf "$new" 2>/dev/null || true
+    note "could not move $old to $new, so $old is used for now and left as it was"
+    printf '%s' "$old"
+  fi
+}
+
+for key in $(compgen -e); do
+  case $key in "${OLD_VAR}"_*) k="${VAR}_${key#"${OLD_VAR}"_}"; [ -n "${!k+x}" ] || export "$k=${!key}" ;; esac
+done
+
+# Export config file values that the environment does not set. The file is read, never executed.
+cfg_env="${VAR}_CONFIG"
+if [ -n "${!cfg_env:-}" ]; then CONFIG=${!cfg_env}
+else CONFIG=$(migrate "$HOME/.config/$OLD_NAME/config" "$HOME/.config/$NAME/config")
+  # the folder held only the config file; remove it once it is empty
+  [ "$CONFIG" = "$HOME/.config/$OLD_NAME/config" ] || rmdir "$HOME/.config/$OLD_NAME" 2>/dev/null || true
+fi
+load_config() { # load_config <prefix>: lines named <prefix>_*, exported as HIO_*; HIO_* lines go first, so they win
+  local line key val
+  while IFS= read -r line || [ -n "$line" ]; do
+    key=${line%%=*}; val=${line#*=}
+    [[ $line == *=* && $key =~ ^${1}_[A-Z0-9_]+$ ]] || continue
+    key="${VAR}_${key#"${1}"_}"
+    [ -z "${!key+x}" ] || continue
+    # what runs as osascript, and test-only knobs, come from the environment only, never from a file
+    case $key in "${VAR}_OSASCRIPT"|"${VAR}_BUSY_POLL") continue ;; esac
+    val=${val%\"}; val=${val#\"}; val=${val%\'}; val=${val#\'}
+    case $val in \~/*) val="$HOME/${val#\~/}" ;; esac
+    export "$key=$val"
+  done < "$CONFIG"
+}
+if [ -f "$CONFIG" ]; then load_config "$VAR"; load_config "$OLD_VAR"; fi
+setting() { local k="${VAR}_$1"; printf '%s' "${!k:-$2}"; }
+wd_env="${VAR}_WORKDIR"
+if [ -n "${!wd_env:-}" ]; then WORKDIR=${!wd_env}
+else WORKDIR=$(migrate "$HOME/.local/share/$OLD_NAME" "$HOME/.local/share/$NAME"); fi
+BUSY_WAIT=$(setting BUSY_WAIT 300)
+BUSY_POLL=$(setting BUSY_POLL 5)
+APP=$(setting APP duet)
+src=$0   # follow symlinks (for example ~/.local/bin/hio) to find the adapters next to the real script
+while [ -L "$src" ]; do
+  d=$(cd "$(dirname "$src")" && pwd -P); src=$(readlink "$src")
+  case $src in /*) ;; *) src="$d/$src" ;; esac
+done
+here=$(cd "$(dirname "$src")" && pwd -P)
+# Only adapters bundled in this checkout are loaded: never from PATH, a setting, or a user folder.
+ADAPTERS=$(cd "$here/../adapters" 2>/dev/null && pwd -P || echo "$here/../adapters")   # missing: no app loads
+IN="$WORKDIR/inbox"; OUT="$WORKDIR/outbox"
+ADAPTER=""
+
+# an id names files and a folder under inbox/ and outbox/, so it never starts with a dot (".", "..", hidden names)
+valid_id() { [[ $1 =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || die "an id may contain only letters, digits, '.', '_' and '-', and may not start with '.': $1"; }
+
+bundled() { # bundled <name>: a real adapters/<name>/adapter.sh inside this checkout (no symlinks out)
+  local d="$ADAPTERS/$1"
+  [[ $1 =~ ^[a-z0-9-]+$ ]] && [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$d/adapter.sh" ] && [ ! -L "$d/adapter.sh" ] && [ -x "$d/adapter.sh" ] &&
+    [ "$(cd "$d" && pwd -P)" = "$ADAPTERS/$1" ]
+}
+apps() { local d a; for d in "$ADAPTERS"/*/; do a=$(basename "$d"); bundled "$a" && echo "$a"; done; return 0; }
+use_app() { # use_app <name>: select a bundled adapter
+  bundled "$1" || die "unknown app \"$1\". Available: $(apps | paste -sd, -)"
+  APP=$1; ADAPTER="$ADAPTERS/$1/adapter.sh"
+}
+adapter() { "$ADAPTER" "$@" 2>&1 || true; }
+
+explain() { # explain <result code>: print the adapter's next step and exit 2
+  local m; m=$(adapter explain "$1" | head -n 1)
+  forget_preflight   # something went wrong with the app: check the setup again next time
+  die "${m:-the $APP adapter returned $1}"
+}
+
+# retryable <result>: busy answers known to leave nothing behind (nothing pressed, our typed text cleared), so the
+# same step may run again. Any other busy answer stops at once: retrying it could send the request twice.
+retryable() { case $1 in busy:frontmost|busy:slow) return 0 ;; esac; return 1; }
+until_free() { # until_free <adapter args...>: rerun while the app is busy, up to BUSY_WAIT seconds
+  local r start waited=""; start=$(date +%s)
+  while :; do
+    r=$(adapter "$@")
+    retryable "${r%%$'\n'*}" || { printf '%s' "$r"; return 0; }
+    if [ $(( $(date +%s) - start )) -ge "$BUSY_WAIT" ]; then printf '%s' "$r"; return 0; fi
+    [ -n "$waited" ] || { note "$APP is in use (${r#busy:}); waiting up to ${BUSY_WAIT}s"; waited=1; }
+    sleep "$BUSY_POLL"
+  done
+}
+# preflight: everything the app needs, checked before anything is sent or read. A full pass is cached for
+# PREFLIGHT_TTL seconds per version, app, and app settings, so commands stay fast; any failure, any app error,
+# a new version, or changed settings check again. Exit 6 with the steps a person has to do, in order.
+PREFLIGHT_TTL=$(setting PREFLIGHT_TTL 600)
+[[ $PREFLIGHT_TTL =~ ^[0-9]+$ ]] || PREFLIGHT_TTL=600
+preflight_file() { echo "$WORKDIR/.preflight-$APP"; }
+preflight_key() {
+  local up; up=$(printf '%s' "$APP" | tr 'a-z-' 'A-Z_')
+  printf '%s %s %s' "$(version)" "$APP" "$(env | grep "^${VAR}_${up}_" | LC_ALL=C sort | cksum | cut -d' ' -f1)"
+}
+forget_preflight() { [ -z "$ADAPTER" ] || rm -f "$(preflight_file)"; }
+preflight() { # preflight [show]: return when the app is ready; otherwise print the guide and exit 6
+  local f r first fails n=0 line t now
+  f=$(preflight_file); now=$(date +%s)
+  if [ "${1:-}" != show ] && [ -f "$f" ]; then
+    t=$(sed -n 2p "$f")
+    if [ "$(sed -n 1p "$f")" = "$(preflight_key)" ] && [[ $t =~ ^[0-9]+$ ]] && [ $(( now - t )) -lt "$PREFLIGHT_TTL" ]; then return 0; fi
+  fi
+  r=$(adapter preflight); first=${r%%$'\n'*}
+  case $first in error:*) explain "$first" ;; ok\ *|fail\ *) ;; *) die "the $APP adapter did not report its setup checks ($first)" ;; esac
+  if [ "${1:-}" = show ]; then
+    printf '%s\n' "$r" | while read -r st name rest; do
+      if [ "$st" = ok ]; then echo "  ok    $name${rest:+ $rest}"; else echo "  todo  $name"; fi
+    done
+  fi
+  fails=$(printf '%s\n' "$r" | grep '^fail ' || true)
+  if [ -z "$fails" ]; then
+    if mkdir -p "$WORKDIR" 2>/dev/null; then printf '%s\n%s\n' "$(preflight_key)" "$now" > "$f"; fi
+    return 0
+  fi
+  rm -f "$f"
+  {
+    echo "$NAME: $APP is not set up yet, so nothing was sent or read. Do these in order:"
+    while IFS= read -r line; do
+      n=$((n + 1)); line=${line#fail }
+      echo "  $n. ${line#* }"
+    done <<<"$fails"
+    echo "Then run: $NAME check --app $APP"
+  } >&2
+  exit 6
+}
+
+# gate: the core's own check right before every send, from the adapter's status. The app must not be
+# frontmost (busy, so wait) and the input box must be empty (otherwise stop: it may be someone's draft).
+gate() {
+  local r first fm inp
+  r=$(adapter status); first=${r%%$'\n'*}
+  case $first in
+    ready) ;;
+    not-open) echo "error:window-not-open"; return ;;
+    error:*|busy:*) echo "$first"; return ;;
+    *) echo "error:status-unexpected"; return ;;
+  esac
+  fm=$(printf '%s\n' "$r" | sed -n 's/^frontmost=//p' | head -n 1)
+  inp=$(printf '%s\n' "$r" | sed -n 's/^input=//p' | head -n 1)
+  case $fm in yes) echo "busy:frontmost"; return ;; no) ;; *) echo "error:status-incomplete"; return ;; esac
+  case $inp in empty) echo ready ;; text) echo "error:input-not-empty" ;; *) echo "error:status-incomplete" ;; esac
+}
+send_checked() { # send_checked <message file>: gate then send, again while busy, up to BUSY_WAIT seconds
+  local r start waited=""; start=$(date +%s)
+  while :; do
+    r=$(gate)
+    [ "$r" != ready ] || r=$(adapter send "$1")
+    retryable "${r%%$'\n'*}" || { printf '%s' "$r"; return 0; }
+    if [ $(( $(date +%s) - start )) -ge "$BUSY_WAIT" ]; then printf '%s' "$r"; return 0; fi
+    [ -n "$waited" ] || { note "$APP is in use (${r#busy:}); waiting up to ${BUSY_WAIT}s"; waited=1; }
+    sleep "$BUSY_POLL"
+  done
+}
+core_error() { # messages for codes the core itself makes
+  case $1 in
+    error:status-incomplete|error:status-unexpected) die "the $APP adapter did not report whether the app is in use and its input box is empty, so nothing was sent." ;;
+    error:window-not-open) die "the dedicated $APP window is not open, so nothing was sent. Run: $NAME open --app $APP" ;;
+    *) explain "$1" ;;
+  esac
+}
+busy_die() {
+  if retryable "$1"; then die "$APP stayed in use for ${BUSY_WAIT}s, so nothing was sent. $(adapter explain "$1" | head -n 1)"; fi
+  die "$APP answered $1, so nothing was sent. $(adapter explain "$1" | head -n 1)"
+}
+
+open_window() { # make the dedicated window ready; adapters never close it
+  local r; r=$(until_free open)
+  case $r in
+    ready) ;;
+    opened) note "opened the dedicated $APP window. It stays open; minimize it or move it aside." ;;
+    busy:*) busy_die "$r" ;;
+    *) explain "${r%%$'\n'*}" ;;
+  esac
+}
+
+state() { # state <id> -> done | failed | sent | sending | new | none
+  if [ -e "$OUT/$1.done" ]; then echo "done"
+  elif [ -e "$OUT/$1.failed" ]; then echo failed
+  elif [ -e "$OUT/$1.sent" ]; then echo sent
+  elif [ -e "$OUT/$1.sending" ]; then echo sending
+  elif [ -e "$IN/$1.md" ]; then echo new
+  else echo none; fi
+}
+
+render() { # render <tag> <request file> <template file>
+  local body; body=$(mktemp)
+  awk 'NR==1 && $0=="---" {fm=1; next} fm && $0=="---" {fm=0; next} !fm' "$2" > "$body"
+  awk -v tag="$1" -v bf="$body" '
+    function rep(s, a, b,   i, o) { o = ""; while ((i = index(s, a)) > 0) { o = o substr(s, 1, i - 1) b; s = substr(s, i + length(a)) } return o s }
+    $0 == "{{BODY}}" { while ((getline l < bf) > 0) print l; close(bf); next }
+    { print rep($0, "{{TAG}}", tag) }' "$3"
+  rm -f "$body"
+}
+template() { # template <file>: write the adapter's template to a file, or stop
+  local c
+  adapter template > "$1"
+  c=$(head -n 1 "$1")
+  case $c in error:*) explain "$c" ;; esac
+}
+
+attempts() { # number of sends of this id so far, from outbox/<id>.attempt
+  local n; n=$(cat "$OUT/$1.attempt" 2>/dev/null || echo 0)
+  [[ $n =~ ^[0-9]+$ ]] || die "outbox/$1.attempt is not a number; fix or remove it"
+  echo "$n"
+}
+next_attempt() { local n; n=$(attempts "$1") || exit 2; echo $(( n + 1 )); }   # (command substitutions do not inherit set -e)
+bump_attempt() { # bump_attempt <id>: count one more send; atomic (write then rename), and only the reservation holder calls it
+  local n; n=$(next_attempt "$1") || exit 2
+  printf '%s\n' "$n" > "$OUT/$1.attempt.tmp" && mv "$OUT/$1.attempt.tmp" "$OUT/$1.attempt"
+  echo "$n"
+}
+sent_field() { [ -f "$OUT/$1.sent" ] || return 0; sed -n "s/^$2=//p" "$OUT/$1.sent" | tail -n 1; }
+
+reserved=""
+release() { [ -z "$reserved" ] || rmdir "$reserved" 2>/dev/null || true; reserved=""; }
+scratch=$(mktemp -d)
+trap 'release; rm -rf "$scratch"' EXIT
+
+record_sent() { # record_sent <id> <tag> [uncertain [answer]]: the id now counts as sent; the reservation is no longer needed
+  { printf 'sent=%s\napp=%s\ntag=%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$APP" "$2"; [ -z "${3:-}" ] || printf 'uncertain=1\nanswer=%s\n' "${4:-}"; } > "$OUT/$1.sent"
+  release; hint=""
+}
+
+post() { # post <id>: send inbox/<id>.md through the selected app
+  local id=$1 tag tpl msg r
+  valid_id "$id"
+  [ -f "$IN/$id.md" ] || die "inbox/$id.md does not exist. Create it with: $NAME new"
+  [ "$(state "$id")" = new ] || die "$id was already sent or finished (state $(state "$id")). Use wait or status."
+  mkdir "$OUT/$id.sending" 2>/dev/null || die "another process is sending $id"
+  reserved="$OUT/$id.sending"   # released on any exit unless the send is recorded below
+  # look again now that we hold the reservation: another post may have finished between the check and mkdir
+  if [ -e "$OUT/$id.sent" ] || [ -e "$OUT/$id.done" ] || [ -e "$OUT/$id.failed" ]; then
+    die "$id was sent by another process just now. Use wait or status."
+  fi
+  hint="inbox/$id.md is kept; after fixing this, run: $NAME post $id --app $APP"
+  tpl="$scratch/template"; msg="$scratch/message"
+  template "$tpl"
+  open_window
+  # a new tag per attempt from a counter that only grows, so an older attempt's reply is never read as this one
+  tag="$id-$(bump_attempt "$id")"
+  render "$tag" "$IN/$id.md" "$tpl" > "$msg"
+  local full by
+  full=$(send_checked "$msg"); r=${full%%$'\n'*}
+  case $r in
+    sent)
+      # what showed that it went out, if the adapter says (for example by=input-cleared), goes into the record
+      by=$(printf '%s\n' "$full" | sed -n 's/^by=\([a-z-]*\)$/\1/p' | head -n 1)
+      record_sent "$id" "$tag"; [ -z "$by" ] || echo "by=$by" >> "$OUT/$id.sent"
+      note "sent $id to $APP (tag $tag${by:+, by $by})"; return 0 ;;
+    busy:*) busy_die "$r" ;;
+    error:*) core_error "$r" ;;   # the adapter reports error only when nothing was pressed
+    *)
+      # uncertain, or anything the core does not recognize: the message may have gone out.
+      # Record it as sent so it is never sent again by accident; keep the id reserved.
+      record_sent "$id" "$tag" uncertain "$r"
+      echo "$NAME: the send for $id may or may not have gone out ($APP answered ${r:-nothing})." >&2
+      echo "$NAME: Do not send it again. Run $NAME wait $id 300 (it only reads): if the reply comes, it went out and is saved. Otherwise ask the user to check the dedicated $APP window. Only if the user confirms it was not sent: clear the input, then retry $id --force and post $id." >&2
+      exit 5 ;;
+  esac
+}
+
+# read_fail <id> <message>: the request went out, but its reply could not be read or saved. Exit 7. Sending the
+# request again would make the app do the same work twice, so the next steps are wait and the user, never post.
+read_fail() {
+  forget_preflight
+  echo "$NAME: $2" >&2
+  echo "$NAME: $1 was already sent, so $APP has the request. Do not post it again: that makes $APP do the work twice." >&2
+  echo "$NAME: If the message above names a fix, do it, then run: $NAME wait $1. Otherwise the reply stays in the dedicated $APP window; show it to the user, and send a new request only if the user asks." >&2
+  exit 7
+}
+
+# MARK_AWK: the one awk function that tells a marker line, used by the core's marker check and by save_files alike.
+# mark(<line>, <kind>) is what follows "[<kind>:" up to the closing "]" if the line, without spaces, tabs, and table
+# pipes around it, is exactly such a marker (a line written right under a Markdown table becomes a table row, and
+# a line may be indented or sit inside a code fence); otherwise "".
+MARK_AWK='
+function mark(s, k,   t) {
+  t = s; gsub(/^[ \t|]+|[ \t|]+$/, "", t)
+  if (index(t, "[" k ":") == 1 && substr(t, length(t)) == "]") return substr(t, length(k) + 3, length(t) - length(k) - 3)
+  return ""
+}'
+
+last_read=""
+read_reply() { # read the reply once; 0 when a result or failure was saved, 1 when still waiting
+  local id=$1 tag r head body tmp
+  tag=$(sent_field "$id" tag); [ -n "$tag" ] || tag=$id
+  r=$(adapter read "$tag")
+  # the first line may carry tab-separated key=value fields about the read after its result code
+  head=${r%%$'\n'*}; local rc=${head%%$'\t'*}; last_read=$rc
+  case $rc in
+    reply) ;;
+    waiting|waiting:*|partial) return 1 ;;
+    *)
+      # what the adapter said about the failed read (for Duet, whether the window went back to the bottom)
+      [ "$head" = "$rc" ] || { echo "error=${rc#error:}"; printf '%s\n' "${head#"$rc"}" | tr '\t' '\n' | sed '/^$/d'; } > "$OUT/$id.read"
+      local m; m=$(adapter explain "$rc" read | head -n 1); read_fail "$id" "${m:-the $APP adapter returned $rc}" ;;
+  esac
+  # The core checks the markers again instead of trusting the adapter: the first non-blank line is exactly
+  # this attempt's start marker, the last non-blank line is exactly its end marker, no marker of this tag stands on
+  # any other line, and no marker of another tag stands on a line of its own. Bullets ("<tab>•<tab>") become Markdown list items; trailing spaces go.
+  tmp="$scratch/reply"
+  printf '%s\n' "${r#"$head"}" | sed -E $'s/^\t•\t/- /; s/^\t([0-9]+\\.)\t/\\1 /; s/[[:space:]]+$//' > "$tmp"
+  local verdict
+  # A marker line (as save_files tells one: MARK_AWK) of another tag or attempt ([result:], [failed:], [end:]), or a
+  # file section line whose name is not this attempt's (<stem>-<tag>.<ext>), means the reply was mixed with another
+  # one: nothing is saved. A marker line of this tag between the first and the last line is one too many.
+  verdict=$(awk -v tag="$tag" -v ok="[result:$tag]" -v bad="[failed:$tag]" -v end="[end:$tag]" "$MARK_AWK"'
+    { t = $0; sub(/^[ \t]+/, "", t); line[NR] = t }
+    END {
+      first = 0; last = 0
+      for (i = 1; i <= NR; i++) if (line[i] != "") { if (!first) first = i; last = i }
+      if (!first || (line[first] != ok && line[first] != bad)) { print "bad-start"; exit }
+      if (last == first || line[last] != end) { print "bad-end"; exit }
+      for (i = first + 1; i < last; i++) {
+        t = line[i]
+        if (t == ok || t == bad || t == end) { print "extra-marker"; exit }
+        for (j = 1; j <= 3; j++) {
+          m = mark(t, j == 1 ? "result" : j == 2 ? "failed" : "end")
+          if (m != "") { print (m == tag ? "extra-marker" : "foreign-marker"); exit }
+        }
+        for (j = 1; j <= 2; j++) {
+          n = mark(t, j == 1 ? "file" : "end-file")
+          if (n == "") continue
+          sub(/;base64$/, "", n); sub(/\.[^.]*$/, "", n)
+          if (length(n) <= length(tag) || substr(n, length(n) - length(tag)) != "-" tag) { print "foreign-marker"; exit }
+        }
+      }
+      print (line[first] == ok ? "done" : "failed"), first, last
+    }' "$tmp")
+  case $verdict in
+    done*|failed*) ;;
+    *) read_fail "$id" "the reply for $tag failed the core's marker check ($verdict), so nothing was saved. The adapter returned text that does not start with the start marker and end with the end marker line." ;;
+  esac
+  local kind from to
+  read -r kind from to <<<"$verdict"
+  : > "$tmp.body"   # (sed prints the first line of a backwards range, so an empty range is handled here)
+  [ $(( to - from )) -lt 2 ] || sed -n "$(( from + 1 )),$(( to - 1 ))p" "$tmp" | sed '/./,$!d' > "$tmp.body"
+  if [ -z "$(tr -d '[:space:]' < "$tmp.body")" ]; then
+    # an empty reply is never a result
+    if [ "$kind" = "done" ]; then echo "the reply was empty" > "$OUT/$id.failed"; else echo "no reason given" > "$OUT/$id.failed"; fi
+  elif [ "$kind" = failed ]; then
+    head -n 1 "$tmp.body" > "$OUT/$id.failed"
+  else
+    # outbox/<id>.read: what the adapter said about the read, and the size of the result (characters without line breaks)
+    { printf '%s\n' "${head#reply}" | tr '\t' '\n' | sed '/^$/d'
+      echo "chars=$(perl -CSD -0777 -ne 's/\n//g; print length' "$tmp.body")"; echo "lines=$(wc -l < "$tmp.body" | tr -d ' ')"; } > "$OUT/$id.read"
+    mv "$tmp.body" "$OUT/$id.md"; save_files "$id" "$tag"; : > "$OUT/$id.done"
+  fi
+}
+
+# save_files <id> <tag>: a reply may carry files as text and name attachments (see docs/adapters.md, "Files"):
+#   [file:<name>] ... [end-file:<name>]                 a .md, .csv, or .svg file's contents
+#   [file:<name>;base64] ... [end-file:<name>;base64]   a small .svg, .png, .jpg, or .jpeg image as base64
+#   [attachment:<name>]                                 a file the app attached that cannot be read; listed only
+# Only names of this attempt (<stem>-<tag>.<ext>) are saved, to outbox/<id>/<name>, so an older attempt's or another
+# request's file never mixes in (read_reply already refuses a reply with such a section line); other sections stay in
+# the result as text. An existing file is never overwritten.
+# A base64 image must be valid base64, at most MAX_IMAGE_BYTES once decoded (a longer section is dropped while it is
+# read, never held whole), and start like its type (PNG or JPEG signature, or an <svg or <?xml tag).
+# The sections leave the result, and a "Files" list goes at its end.
+MAX_IMAGE_BYTES=$(setting MAX_IMAGE_BYTES 524288)
+[[ $MAX_IMAGE_BYTES =~ ^[0-9]+$ ]] && [ ${#MAX_IMAGE_BYTES} -le 12 ] || MAX_IMAGE_BYTES=524288
+svg_risks() { # svg_risks <file>: what in an SVG can run code or load something when opened in a browser; empty if none
+  # Entities are decoded (several rounds, for &amp;#x..; and the like), case is ignored, and tabs and line breaks
+  # are dropped, as browsers do inside URLs. A fragment (#id) and an embedded PNG, JPEG, GIF, or WebP data: URL are
+  # internal and not reported; any other href, src, or url() target (http, //, a relative path, javascript:,
+  # other data:) is. This is a warning only, and it is not complete.
+  perl -0777 -ne '
+    my %n = (amp => "&", lt => "<", gt => ">", quot => "\"", apos => "\x27", colon => ":", sol => "/", tab => "\t",
+             newline => "\n", lpar => "(", rpar => ")", num => "#", period => ".", equals => "=", commat => "@");
+    for my $i (1 .. 5) {
+      my $o = $_;
+      s/&#[xX]0*([0-9a-fA-F]{1,6});?/chr(hex $1)/ge; s/&#0*([0-9]{1,7});?/chr($1)/ge;
+      s/&([a-zA-Z]+);/exists $n{lc $1} ? $n{lc $1} : "&$1;"/ge;
+      last if $_ eq $o;
+    }
+    $_ = lc; tr/\t\r\n\0//d;
+    my $ok = q{\s*+["\x27]?+\s*+(?!#|data:image/(?:png|jpe?g|gif|webp)[;,])};   # possessive: no backtracking past a quote
+    my @r;
+    push @r, "a script" if /<script/;
+    push @r, "an event handler (on...=)" if /[\s"\x27\/;]on[a-z]+\s*=/;
+    push @r, "an external href or src" if /(?:^|[\s"\x27\/:])(?:href|src)\s*=$ok/;
+    push @r, "an external url()" if /url\($ok[^)]/;
+    push @r, "\@import" if /\@import/;
+    for my $t (qw(foreignobject iframe embed object)) { push @r, "<$t>" if /<$t[\s>\/]/ }
+    print join(", ", @r);' "$1"
+}
+save_files() {
+  local id=$1 tag=$2 d="$scratch/files" kind name n why dest src risks real list=""
+  grep -qE '\[(file|attachment):' "$OUT/$id.md" || return 0
+  rm -rf "$d"; mkdir "$d"
+  # the longest base64 text a MAX_IMAGE_BYTES file can have (4 characters per started group of 3 bytes), plus 4
+  local groups=$(( (MAX_IMAGE_BYTES + 2) / 3 ))
+  awk -v d="$d" -v tag="$tag" -v maxenc=$(( groups * 4 + 4 )) "$MARK_AWK"'
+    # kind(<name>): "file" for <stem>-<tag>.md/.csv/.svg, "base64" for <stem>-<tag>.svg/.png/.jpg/.jpeg;base64, else ""
+    function kind(nm,   k, e, suf) {
+      k = "file"
+      if (substr(nm, length(nm) - 6) == ";base64") { k = "base64"; nm = substr(nm, 1, length(nm) - 7) }
+      e = nm; sub(/^.*\./, "", e); suf = "-" tag "." e
+      if (nm !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || length(nm) <= length(suf) || substr(nm, length(nm) - length(suf) + 1) != suf) return ""
+      if (k == "file" && (e == "md" || e == "csv" || e == "svg")) return k
+      if (k == "base64" && (e == "svg" || e == "png" || e == "jpg" || e == "jpeg")) return k
+      return ""
+    }
+    function out(k, nm) { sub(/;base64$/, "", nm); print k "\t" nm "\t" n > (d "/list") }
+    {
+      if (open == "") {
+        if ((a = mark($0, "attachment")) != "") { print "attachment\t" a > (d "/list"); next }
+        if ((f = mark($0, "file")) != "") {
+          k = kind(f)
+          # not ours: say so and keep the whole section as text, line by line
+          if (k == "") { print "ignored\t" f > (d "/list"); print > (d "/rest"); next }
+          open = f; n++; nb = 0; buf[++nb] = $0; enc = 0; pad = 0; bad = 0; big = 0
+          if (k == "base64") printf "" > (d "/" n ".b64")
+          next
+        }
+        print > (d "/rest"); next
+      }
+      if (mark($0, "end-file") == open) {
+        if (k == "base64") {
+          close(d "/" n ".b64")
+          if (big) out("toolarge", open); else if (bad || enc == 0 || enc % 4) out("badbase64", open); else out("base64", open)
+          nb = 0; open = ""; next
+        }
+        # the contents: without blank lines around them, and without a code fence around all of them
+        first = 2; last = nb
+        while (first <= last && buf[first] ~ /^[ \t]*$/) first++
+        while (last >= first && buf[last] ~ /^[ \t]*$/) last--
+        if (last > first && buf[first] ~ /^```/ && buf[last] ~ /^```[ \t]*$/) { first++; last-- }
+        printf "" > (d "/" n)
+        for (i = first; i <= last; i++) print buf[i] > (d "/" n)
+        close(d "/" n)
+        out("file", open); nb = 0; open = ""; next
+      }
+      if (k != "base64") { buf[++nb] = $0; next }
+      # base64: checked and written as it comes, never held whole; past the limit the rest is skipped
+      if (big) next
+      # a line far longer than the limit is too large even after its spaces go: drop it without copying it
+      if (length($0) > 2 * maxenc) { enc = maxenc + 1 } else { t = $0; gsub(/[ \t\r]/, "", t) }
+      if (enc > maxenc) { big = 1; close(d "/" n ".b64"); printf "" > (d "/" n ".b64"); close(d "/" n ".b64"); next }
+      if (t ~ /^```/ && enc == 0) next
+      if (t ~ /^```$/) next
+      if (t == "") next
+      if (t !~ /^[A-Za-z0-9+\/]*=*$/ || (pad && t != "") || length(t) - index(t "=", "=") > 1) bad = 1
+      if (t ~ /=/) pad = 1
+      enc += length(t)
+      if (enc > maxenc) { big = 1; close(d "/" n ".b64"); printf "" > (d "/" n ".b64"); close(d "/" n ".b64"); next }
+      printf "%s", t > (d "/" n ".b64")
+    }
+    END {
+      if (open == "") exit
+      if (k == "base64") { out("unclosed-dropped", open); exit }
+      out("unclosed", open); for (i = 1; i <= nb; i++) print buf[i] > (d "/rest")
+    }' "$OUT/$id.md"
+  [ -f "$d/list" ] || return 0
+  mkdir -p "$OUT/$id"
+  # the folder must really be outbox/<id>, not a link or anything that leads elsewhere
+  real=$(cd "$OUT/$id" 2>/dev/null && pwd -P) || real=""
+  if [ -L "$OUT/$id" ] || [ -z "$real" ] || [ "$real" != "$(cd "$OUT" && pwd -P)/$id" ]; then
+    list="- not saved: $OUT/$id is not a folder inside $OUT"$'\n'
+    : > "$d/list"
+  fi
+  while IFS=$'\t' read -r kind name n; do
+    dest="$OUT/$id/$name"; src="$d/$n"; why=""
+    case $kind in
+      base64)
+        # the decoded size is bounded too: at most one byte more than allowed is ever written (the input is already
+        # at most the longest allowed base64, so checking it first costs little)
+        if ! base64 --decode < "$src.b64" > /dev/null 2>&1; then why="not saved: $name is not valid base64"
+        elif ! { base64 --decode < "$src.b64" 2>/dev/null || true; } | head -c $(( MAX_IMAGE_BYTES + 1 )) > "$src.bin"; then why="not saved: $name could not be decoded"
+        elif [ "$(wc -c < "$src.bin")" -gt "$MAX_IMAGE_BYTES" ]; then why="not saved: $name is too large (more than $MAX_IMAGE_BYTES bytes)"
+        else
+          case $name:$(head -c 8 "$src.bin" | od -An -tx1 | tr -d ' \n') in
+            *.png:89504e470d0a1a0a) src="$src.bin" ;;
+            *.png:*) why="not saved: $name does not start with the PNG signature" ;;
+            *.jpg:ffd8ff*|*.jpeg:ffd8ff*) src="$src.bin" ;;
+            *.jpg:*|*.jpeg:*) why="not saved: $name does not start with the JPEG signature" ;;
+            *.svg:*) if LC_ALL=C tr -d '\357\273\277' < "$src.bin" | LC_ALL=C sed -n '/[^[:space:]]/{p;q;}' | grep -qE '^[[:space:]]*<(svg|\?xml)'; then src="$src.bin"
+                     else why="not saved: $name does not start with an <svg or <?xml tag"; fi ;;
+          esac
+        fi ;;
+      badbase64) why="not saved: $name is not valid base64" ;;
+      toolarge) why="not saved: $name is too large (more than $MAX_IMAGE_BYTES bytes); it was dropped while reading" ;;
+      unclosed-dropped) why="not saved: $name has no [end-file:$name;base64] line; its base64 was dropped" ;;
+      attachment) why="not received: $name was attached in the app; save it from the dedicated window" ;;
+      ignored) why="not saved: $name is not <name>-$tag.md, .csv, or .svg, or <name>-$tag.svg, .png, .jpg, or .jpeg with ;base64, so it stays in the text above" ;;
+      unclosed) why="not saved: $name has no [end-file:$name] line, so it stays in the text above" ;;
+    esac
+    if [ -z "$why" ]; then
+      if grep -qxF "saved $name" "$d/done" 2>/dev/null; then why="not saved: this reply has two files named $name"
+      elif ( set -C; cat "$src" > "$dest" ) 2>/dev/null; then
+        echo "saved $name" >> "$d/done"; why="saved: $dest ($(wc -c < "$dest" | tr -d ' ') bytes)"
+        if [[ $name == *.svg ]]; then
+          risks=$(svg_risks "$dest" 2>/dev/null) || risks="content that could not be checked"
+          [ -z "$risks" ] || why="$why; warning: it contains $risks. Do not open it in a browser; check it in an image viewer first"
+        fi
+      else why="not saved: $dest already exists and was kept"; fi
+    fi
+    list="$list- $why"$'\n'
+  done < "$d/list"
+  sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}' "$d/rest" 2>/dev/null > "$d/body" || : > "$d/body"
+  { cat "$d/body"; printf '\n## Files\n\n%s' "$list"; } > "$OUT/$id.md.tmp" && mv "$OUT/$id.md.tmp" "$OUT/$id.md"
+  [ -L "$OUT/$id" ] || rmdir "$OUT/$id" 2>/dev/null || true
+}
+
+wait_id() { # wait <id> [limit] [interval]: 0 done, 1 failed, 3 timeout, 4 done marker without result, 7 reply unreadable
+  local id=$1 limit=${2:-1800} every=${3:-15} start left app
+  valid_id "$id"; start=$(date +%s)
+  app=$(sent_field "$id" app); [ -z "$app" ] || use_app "$app"   # read from the app it was sent to
+  [ "$(state "$id")" != sent ] || preflight   # only reading from the app needs it set up
+  while :; do
+    case $(state "$id") in
+      done)
+        [ -f "$OUT/$id.md" ] || {
+          echo "$NAME: $OUT/$id.done exists but $OUT/$id.md does not, so $APP finished the work but the result file is missing." >&2
+          echo "$NAME: Do not send it again. Look in $OUT for the result, and ask the user to check the reply in the dedicated $APP window." >&2
+          exit 4; }
+        echo "done: $OUT/$id.md ($(( $(date +%s) - start ))s)"; cat "$OUT/$id.md"; exit 0 ;;
+      failed) echo "failed: $(cat "$OUT/$id.failed")"; exit 1 ;;
+      none) die "unknown id: $id. See status." ;;
+      new) die "$id has not been sent. Run: $NAME post $id" ;;
+      sending) ;;
+      sent) if read_reply "$id"; then continue; fi ;;
+    esac
+    left=$(( limit - ($(date +%s) - start) ))
+    if [ "$left" -le 0 ]; then
+      echo "timeout after ${limit}s: state $(state "$id")${last_read:+, last read $last_read}. Files are kept; run wait $id again later. If it stays at waiting, look at the $APP window. On waiting:start-not-visible, scroll the dedicated window up to the start of the reply, then wait again."
+      exit 3
+    fi
+    sleep $(( left < every ? left : every ))
+  done
+}
+
+new_id() { # new [id] < request: write inbox/<id>.md and print the id
+  local id=${1:-} f
+  [ -n "$id" ] || id="$(date +%Y%m%d-%H%M%S)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
+  valid_id "$id"
+  [ "$(state "$id")" = none ] || die "id already exists: $id"
+  mkdir -p "$IN" "$OUT"
+  f=$(mktemp)
+  { printf -- '---\nid: %s\ncreated: %s\n---\n' "$id" "$(date +%Y-%m-%dT%H:%M:%S%z)"; cat; } > "$f"
+  [ "$(sed '1,4d' "$f" | tr -d '[:space:]')" != "" ] || { rm -f "$f"; die "the request is empty. Pass it on standard input."; }
+  mv "$f" "$IN/$id.md"; echo "$id"
+}
+
+ROOT=$(cd "$here/.." && pwd -P)   # the checkout: bin/, adapters/, skills/
+version() { tr -d '[:space:]' < "$ROOT/VERSION"; }
+
+# install-skill: link the skill folder into each agent's skill folder and the command onto PATH.
+# Only symlinks are made or removed; anything else at a destination is reported and left alone.
+# agent | command or folder that shows it is installed | skill folder it reads
+skill_targets() {
+  cat <<EOF
+claude|claude:$HOME/.claude|$HOME/.claude/skills
+codex|codex:$HOME/.codex|$HOME/.agents/skills
+gemini|gemini:|$HOME/.gemini/skills
+agy|agy:$HOME/.gemini/antigravity-cli|$HOME/.gemini/config/skills
+grok|grok:$HOME/.grok|$HOME/.grok/skills
+copilot|copilot:$HOME/.copilot|$HOME/.copilot/skills
+EOF
+}
+install_skill() {
+  local dry=0 un=0 bin="$HOME/.local/bin" nobin=0 pick="" a t sig dir found=0 st=0 s d
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --dry-run) dry=1 ;;
+      --uninstall) un=1 ;;
+      --no-bin) nobin=1 ;;
+      --bin) [ $# -ge 2 ] || die "--bin needs a folder"; bin=$2; shift ;;
+      --bin=*) bin=${1#--bin=} ;;
+      --all) pick=" claude codex gemini agy grok copilot " ;;
+      --agents|--agents-only) pick="$pick codex " ;;
+      --antigravity|--antigravity-only) pick="$pick agy " ;;
+      --*) a=${1#--}; a=${a%-only}
+           skill_targets | cut -d'|' -f1 | grep -qx "$a" || die "unknown option $1. Agents: $(skill_targets | cut -d'|' -f1 | paste -sd' ' -)"
+           pick="$pick $a " ;;
+      *) die "unknown argument: $1" ;;
+    esac
+    shift
+  done
+  # check --bin before anything is linked: an empty, blank, or relative folder would put the link somewhere
+  # unexpected (for example /hio)
+  if [ "$nobin" = 0 ]; then
+    case $bin in
+      /*) [ "$bin" != / ] || die "--bin / is not allowed; give a folder such as $HOME/.local/bin" ;;
+      *) die "--bin needs an absolute folder such as $HOME/.local/bin (got '${bin}')" ;;
+    esac
+  fi
+  ln_one() { # ln_one <source> <destination>
+    s=$1; d=$2
+    if [ "$un" = 1 ]; then
+      if [ -L "$d" ] && [ "$(readlink "$d")" = "$s" ]; then [ "$dry" = 1 ] || rm "$d"; echo "removed  $d"; fi
+      return 0
+    fi
+    if [ -L "$d" ]; then
+      [ "$(readlink "$d")" = "$s" ] && { echo "ok       $d"; return 0; }
+      echo "skipped  $d: it links to $(readlink "$d"); remove it yourself if it should point here" >&2; st=1; return 0
+    elif [ -e "$d" ]; then
+      echo "skipped  $d: a real file or folder is there; move it away yourself and run again" >&2; st=1; return 0
+    fi
+    if [ "$dry" = 1 ]; then echo "would link $d -> $s"; return 0; fi
+    mkdir -p "$(dirname "$d")"; ln -s "$s" "$d"; echo "linked   $d -> $s"
+  }
+  old_link() { # old_link <source> <destination>: remove a link made under the old name into this checkout
+    if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then [ "$dry" = 1 ] || rm "$2"; echo "removed  $2 (old name)"; fi
+    return 0
+  }
+  while IFS='|' read -r a sig dir; do
+    if [ -n "$pick" ]; then
+      [[ $pick == *" $a "* ]] || continue
+    elif [ "$un" = 0 ]; then   # no choice given: agents found on this Mac
+      t=${sig%%:*}; d=${sig#*:}
+      command -v "$t" >/dev/null 2>&1 || { [ -n "$d" ] && [ -d "$d" ]; } || continue
+    fi
+    found=1
+    echo "# $a"
+    ln_one "$ROOT/skills/$NAME" "$dir/$NAME"
+    old_link "$ROOT/skills/$OLD_NAME" "$dir/$OLD_NAME"
+  done < <(skill_targets)
+  [ "$found" = 1 ] || [ "$un" = 1 ] || echo "no agents found; choose with --claude, --codex, --gemini, --agy, --grok, --copilot, or --all" >&2
+  if [ "$nobin" = 0 ]; then
+    echo "# command"
+    ln_one "$ROOT/bin/$NAME" "$bin/$NAME"
+    [ "$un" = 0 ] || old_link "$ROOT/bin/$OLD_NAME" "$bin/$OLD_NAME"   # the old command name keeps working until then
+    if [ "$un" = 0 ]; then
+      case ":$PATH:" in
+        *":$bin:"*) ;;
+        *) echo "note: $bin is not on PATH (it is not by default on macOS). Add it once, then open a new terminal:"
+           # shellcheck disable=SC2016  # printed for the user to paste, so $PATH stays literal
+           printf '  echo '"'"'export PATH="%s:$PATH"'"'"' >> ~/.zshrc\n' "${bin/#$HOME/\$HOME}" ;;
+      esac
+    fi
+  fi
+  [ "$un" = 1 ] || echo "next: $NAME init && $NAME open --app duet && $NAME check --app duet"
+  return $st
+}
+
+update() { # update [--check]: fast-forward this checkout from its remote
+  local branch behind
+  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || die "$ROOT is not a git checkout; reinstall instead"
+  branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)
+  git -C "$ROOT" fetch --quiet || die "git fetch failed"
+  behind=$(git -C "$ROOT" rev-list --count "HEAD..@{upstream}" 2>/dev/null) || die "branch $branch has no upstream"
+  if [ "${1:-}" = --check ]; then
+    if [ "$behind" = 0 ]; then echo "$NAME $(version) is up to date ($branch)"; else echo "$behind new commit(s) on $branch; run: $NAME update"; exit 1; fi
+    return 0
+  fi
+  [ "$behind" = 0 ] && { echo "$NAME $(version) is up to date"; return 0; }
+  git -C "$ROOT" pull --ff-only --quiet || die "could not fast-forward; resolve it in $ROOT"
+  echo "updated to $NAME $(version). Installed links point into this checkout, so nothing else to do."
+}
+
+usage() {
+  cat <<EOF
+$NAME: hand a task to an agent app on this Mac and save its reply. Unofficial; not affiliated with any app vendor.
+
+  $NAME check                          check the setup and show what to do (also: setup)
+  $NAME init                           create the work folder
+  $NAME open                           open the app's dedicated window if it is missing
+  $NAME ask [id|-] [limit] [interval]  new + post + wait; the request comes on standard input
+  $NAME new [id]                       save a request (standard input) and print its id
+  $NAME post <id>                      send a saved request
+  $NAME wait <id> [limit] [interval]   wait for the reply (defaults 1800s, every 15s)
+  $NAME status                         list requests and their state
+  $NAME retry <id> [--force]           move the last attempt aside so the id can be posted again
+                                       (--force only after the user confirmed an uncertain send did not go out)
+  $NAME prompt <id>                    print the message that post would type
+
+  $NAME install-skill [--claude|--codex|--gemini|--agy|--grok|--copilot|--all] [--bin <dir>|--no-bin] [--dry-run] [--uninstall]
+                                       link the skill into agent skill folders (default: agents found here)
+                                       and this command into ~/.local/bin; never overwrites anything
+  $NAME update [--check]               fast-forward this checkout
+  $NAME version
+
+Every command takes --app <app> (default: ${VAR}_APP, else duet). wait uses the app the id was sent to.
+Exit codes for ask, post, and wait: 0 done, 1 the app reported failure, 2 error (the message says what to do), 3 timeout,
+4 done marker without result: the app finished, so do not send again; look in the outbox and ask the user, 5 the send may have gone out (uncertain): never send again without the user checking the app first,
+6 setup needed: nothing was sent; give the printed steps to the user, then run check,
+7 sent, but the reply could not be read or saved: never post it again; follow the message, run wait, or ask the user.
+Work folder: $WORKDIR
+Apps:
+EOF
+  local a; for a in $(apps); do echo "  $a: $("$ADAPTERS/$a/adapter.sh" about 2>/dev/null | head -n 1)"; done
+}
+
+# --app <app> or --app=<app> may appear anywhere
+args=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --app) [ $# -ge 2 ] || die "--app needs a value"; APP=$2; shift 2 ;;
+    --app=*) APP=${1#--app=}; shift ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+set -- ${args[@]+"${args[@]}"}
+cmd=${1:-help}; shift || true
+case $cmd in help|-h|--help|version|--version|install-skill|update) ;; *) use_app "$APP" ;; esac
+
+case $cmd in
+  check|setup)
+    echo "$NAME $(version), app: $APP ($(adapter about | head -n 1))"
+    echo "work folder: $WORKDIR"
+    preflight show
+    mkdir -p "$IN" "$OUT"
+    echo "ready: nothing to set up for $APP" ;;
+  init) mkdir -p "$IN" "$OUT"; echo "created $IN and $OUT. Next: $NAME open, then $NAME check" ;;
+  open) preflight; open_window; echo "$APP: dedicated window ready" ;;
+  new) new_id "${1:-}" ;;
+  post) preflight; post "${1:?usage: post <id>}" ;;
+  ask)
+    req=${1:--}; [ "$req" = - ] && req=""
+    preflight   # before anything is saved or sent
+    id=$(new_id "$req")
+    note "id $id (if this times out, continue with: $NAME wait $id)"
+    post "$id"
+    wait_id "$id" "${2:-1800}" "${3:-15}" ;;
+  wait) wait_id "${1:?usage: wait <id> [limit] [interval]}" "${2:-1800}" "${3:-15}" ;;
+  status)
+    for f in "$IN"/*.md; do
+      [ -e "$f" ] || continue; id=$(basename "$f" .md)
+      a=$(sent_field "$id" app); u=""
+      [ "$(state "$id")" != sent ] || [ "$(sent_field "$id" uncertain)" != 1 ] || u=" (uncertain: check the app before resending)"
+      echo "$id $(state "$id")${a:+ $a}$u"
+    done ;;
+  retry)
+    id=${1:?usage: retry <id> [--force]}; valid_id "$id"; n=$(attempts "$id")
+    if [ "$(sent_field "$id" uncertain)" = 1 ] && [ "${2:-}" != --force ]; then
+      echo "$NAME: $id was recorded as uncertain: the last send may have gone out. Ask the user to check the dedicated $APP window first." >&2
+      echo "$NAME: Only if the user confirms it was not sent, run: $NAME retry $id --force" >&2
+      exit 5
+    fi
+    [ -e "$OUT/$id.sending" ] && die "$id is being sent right now"
+    [ -e "$OUT/$id.done" ] && [ -f "$OUT/$id.md" ] && die "$id already has a result: $OUT/$id.md"
+    # archive names carry the attempt number, which only grows, so two quick retries never collide
+    for s in failed sent "done"; do
+      [ -e "$OUT/$id.$s" ] || continue
+      [ ! -e "$OUT/$id.$s.attempt-$n" ] || die "$OUT/$id.$s.attempt-$n already exists; move it away first"
+      mv "$OUT/$id.$s" "$OUT/$id.$s.attempt-$n"
+    done
+    echo "$id $(state "$id")" ;;
+  prompt)
+    id=${1:?usage: prompt <id>}; valid_id "$id"; [ -f "$IN/$id.md" ] || die "inbox/$id.md does not exist"
+    n=$(next_attempt "$id"); template "$scratch/template"; render "$id-$n" "$IN/$id.md" "$scratch/template" ;;
+  install-skill) install_skill "$@" ;;
+  update) update "${1:-}" ;;
+  version|--version) echo "$NAME $(version)" ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

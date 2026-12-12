@@ -4,9 +4,9 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 a="$repo/adapters/duet/adapter.sh"
-h="$repo/bin/hand-it-off"
+h="$repo/bin/hio"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-export HAND_IT_OFF_DUET_CHANNEL=test-channel HAND_IT_OFF_OSASCRIPT="$tmp/osa"
+export HIO_DUET_CHANNEL=test-channel HIO_OSASCRIPT="$tmp/osa"
 pass=0
 ok() { pass=$((pass + 1)); }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -55,30 +55,30 @@ osa "send.applescript) printf pressing > \"\$4\"; echo sent ;;"
 [ "$("$a" send x)" = sent ] || fail "sent after press"; ok
 osa "send.applescript) echo error:send-button-not-found ;;"
 [ "$("$a" send x)" = error:send-button-not-found ] || fail "error before press"; ok
-# a hung AppleScript is stopped after HAND_IT_OFF_OSA_TIMEOUT seconds
+# a hung AppleScript is stopped after HIO_OSA_TIMEOUT seconds
 osa "open.applescript) sleep 5; echo opened ;; send.applescript) printf pressing > \"\$4\"; sleep 5; echo sent ;; read.applescript) sleep 5 ;;"
 s0=$(date +%s)
-[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" open)" = error:timeout ] || fail "open timeout"; ok
-[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" read t-1)" = error:timeout ] || fail "read timeout"; ok
-[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = uncertain:timeout ] || fail "send timeout after press should be uncertain"; ok
+[ "$(HIO_OSA_TIMEOUT=1 "$a" open)" = error:timeout ] || fail "open timeout"; ok
+[ "$(HIO_OSA_TIMEOUT=1 "$a" read t-1)" = error:timeout ] || fail "read timeout"; ok
+[ "$(HIO_OSA_TIMEOUT=1 "$a" send x)" = uncertain:timeout ] || fail "send timeout after press should be uncertain"; ok
 osa "send.applescript) sleep 5; echo sent ;;"
-[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" send x)" = error:timeout ] || fail "send timeout before press"; ok
+[ "$(HIO_OSA_TIMEOUT=1 "$a" send x)" = error:timeout ] || fail "send timeout before press"; ok
 [ $(( $(date +%s) - s0 )) -lt 10 ] || fail "timeouts took too long"; ok
 # the time limit must be a positive whole number; anything else falls back to 30 seconds
 osa "open.applescript) echo not-open ;;"
 for v in abc 0 -5 1.5 ''; do
-  set +e; out=$(HAND_IT_OFF_OSA_TIMEOUT="$v" "$a" about 2>&1); set -e
+  set +e; out=$(HIO_OSA_TIMEOUT="$v" "$a" about 2>&1); set -e
   grep -q 'time limit 30s' <<<"$out" || fail "timeout '$v' should fall back to 30: $out"
 done; ok
 # with the real osascript the limit is at least 20 s, so the send script always has 10 s to spare after pressing
 # (about runs no AppleScript; the fake osascript above keeps short limits so these tests stay fast)
-out=$(env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_OSA_TIMEOUT=7 "$a" about 2>&1); grep -q 'time limit 20s' <<<"$out" && grep -q 'below the minimum' <<<"$out" || fail "timeout 7 should be raised to 20: $out"; ok
-out=$(env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_OSA_TIMEOUT=45 "$a" about 2>&1); grep -q 'time limit 45s' <<<"$out" && ! grep -q 'minimum' <<<"$out" || fail "timeout 45: $out"; ok
+out=$(env -u HIO_OSASCRIPT HIO_OSA_TIMEOUT=7 "$a" about 2>&1); grep -q 'time limit 20s' <<<"$out" && grep -q 'below the minimum' <<<"$out" || fail "timeout 7 should be raised to 20: $out"; ok
+out=$(env -u HIO_OSASCRIPT HIO_OSA_TIMEOUT=45 "$a" about 2>&1); grep -q 'time limit 45s' <<<"$out" && ! grep -q 'minimum' <<<"$out" || fail "timeout 45: $out"; ok
 # a config file cannot choose what runs as osascript (only the environment can)
 printf '#!/bin/sh\ntouch %s/pwned\necho not-open\n' "$tmp" > "$tmp/evil"; chmod +x "$tmp/evil"
-printf 'HAND_IT_OFF_OSASCRIPT=%s\n' "$tmp/evil" > "$tmp/config"
+printf 'HIO_OSASCRIPT=%s\n' "$tmp/evil" > "$tmp/config"
 # (a bundle id that is not installed keeps the real osascript away from any real app)
-set +e; env -u HAND_IT_OFF_OSASCRIPT HAND_IT_OFF_DUET_APP_ID=com.example.not-installed HAND_IT_OFF_CONFIG="$tmp/config" HAND_IT_OFF_WORKDIR="$tmp/w" "$h" check --app duet >/dev/null 2>&1; set -e
+set +e; env -u HIO_OSASCRIPT HIO_DUET_APP_ID=com.example.not-installed HIO_CONFIG="$tmp/config" HIO_WORKDIR="$tmp/w" "$h" check --app duet >/dev/null 2>&1; set -e
 [ ! -e "$tmp/pwned" ] || fail "config file chose the osascript program"; ok
 # status passes on the frontmost and input lines only for a usable window
 osa "open.applescript) printf 'standalone\nfrontmost=no\ninput=text\n' ;;"
@@ -119,7 +119,7 @@ osa "read.applescript) echo 'execution error: System Events got an error: Invali
 osa "read.applescript) echo 'execution error: System Events got an error: osascript is not allowed assistive access. (-25211)' ;; collect.js) [ \"\$1\" = --trusted ] && echo error:accessibility ;;"
 [ "$("$a" read t-1)" = error:accessibility ] || fail "missing Accessibility while reading: $("$a" read t-1)"; ok
 osa "read.applescript) echo 'execution error: (-1719)' ;; collect.js) sleep 5 ;;"
-[ "$(HAND_IT_OFF_OSA_TIMEOUT=1 "$a" read t-1)" = error:accessibility ] || fail "the permission check failing counts as missing Accessibility"; ok
+[ "$(HIO_OSA_TIMEOUT=1 "$a" read t-1)" = error:accessibility ] || fail "the permission check failing counts as missing Accessibility"; ok
 # outside reading, the same error still means missing Accessibility
 osa "open.applescript) echo 'execution error: (-1719)' ;; collect.js) echo trusted ;;"
 [ "$("$a" open)" = error:accessibility ] || fail "open with -1719"; ok
@@ -174,11 +174,11 @@ osa "preflight.applescript) echo 'execution error: Not authorized to send Apple 
 grep -q '^fail check .*Automation' <<<"$("$a" preflight)" || fail "preflight crash"; ok
 # without osascript (not macOS) the first check fails
 if [ "$(uname -s)" != Darwin ]; then
-  grep -q '^fail macos' <<<"$(env -u HAND_IT_OFF_OSASCRIPT "$a" preflight)" || fail "macos check"; ok
+  grep -q '^fail macos' <<<"$(env -u HIO_OSASCRIPT "$a" preflight)" || fail "macos check"; ok
 fi
 # through the core: a missing channel stops ask before anything is saved or typed
 osa "preflight.applescript) printf 'ok installed\nok running\nok automation\nok accessibility\nok main-window\nok tabbing\nfail channel\n' ;; *) echo \"\$*\" >> $tmp/typedcalls; echo sent ;;"
-set +e; out=$(HAND_IT_OFF_WORKDIR="$tmp/w6" HAND_IT_OFF_CONFIG=/nonexistent "$h" ask d6 5 1 --app duet <<<"x" 2>&1); c=$?; set -e
+set +e; out=$(HIO_WORKDIR="$tmp/w6" HIO_CONFIG=/nonexistent "$h" ask d6 5 1 --app duet <<<"x" 2>&1); c=$?; set -e
 [ "$c" = 6 ] && grep -q '1. Create a channel named "test-channel"' <<<"$out" && [ ! -e "$tmp/typedcalls" ] && [ ! -e "$tmp/w6/inbox/d6.md" ] || fail "ask with a missing channel: $c $out"; ok
 
 # one ask through the core with the real Duet adapter and fake osascript
@@ -186,7 +186,7 @@ osa "preflight.applescript) printf 'ok installed\nok running\nok automation\nok 
 open.applescript) if [ \"\$3\" = status ]; then printf 'standalone\nfrontmost=no\ninput=empty\n'; else echo already-open; fi ;;
 send.applescript) cp \"\$1\" $tmp/typed; printf pressing > \"\$4\"; echo sent ;;
 read.applescript) echo \"\$1\" > $tmp/tag; printf 'reply\n[result:%s]\nfrom duet\n[end:%s]\n' \"\$1\" \"\$1\" ;;"
-out=$(HAND_IT_OFF_WORKDIR="$tmp/work" HAND_IT_OFF_CONFIG=/nonexistent "$h" ask d1 5 1 --app duet <<<"Public research" 2>&1)
+out=$(HIO_WORKDIR="$tmp/work" HIO_CONFIG=/nonexistent "$h" ask d1 5 1 --app duet <<<"Public research" 2>&1)
 grep -q 'from duet' <<<"$out" && [ "$(cat "$tmp/tag")" = d1-1 ] && grep -qF '[result:d1-1]' "$tmp/typed" || fail "ask through duet: $out"; ok
 
 # the last check before pressing (Duet came to the front, or the input changed) fails before the press marker:
@@ -196,12 +196,12 @@ open.applescript) if [ \"\$3\" = status ]; then printf 'standalone\nfrontmost=no
 osa "$base
 send.applescript) if [ -e $tmp/front ]; then printf pressing > \"\$4\"; echo sent; else touch $tmp/front; echo busy:duet-in-use; fi ;;
 read.applescript) printf 'reply\n[result:%s]\nok\n[end:%s]\n' \"\$1\" \"\$1\" ;;"
-out=$(HAND_IT_OFF_WORKDIR="$tmp/w3" HAND_IT_OFF_CONFIG=/nonexistent HAND_IT_OFF_BUSY_POLL=0 "$h" ask d3 5 1 --app duet <<<"x" 2>&1) || fail "recheck busy: $out"
+out=$(HIO_WORKDIR="$tmp/w3" HIO_CONFIG=/nonexistent HIO_BUSY_POLL=0 "$h" ask d3 5 1 --app duet <<<"x" 2>&1) || fail "recheck busy: $out"
 grep -q 'in use' <<<"$out" && ! grep -q '^uncertain' "$tmp/w3/outbox/d3.sent" || fail "recheck busy should wait, then send: $out"; ok
 for r in busy:slow error:input-changed; do
   osa "$base
 send.applescript) echo $r ;;"
-  set +e; out=$(HAND_IT_OFF_WORKDIR="$tmp/w4" HAND_IT_OFF_CONFIG=/nonexistent HAND_IT_OFF_BUSY_POLL=0 HAND_IT_OFF_BUSY_WAIT=0 "$h" ask "d4-${r#*:}" 5 1 --app duet <<<"x" 2>&1); c=$?; set -e
+  set +e; out=$(HIO_WORKDIR="$tmp/w4" HIO_CONFIG=/nonexistent HIO_BUSY_POLL=0 HIO_BUSY_WAIT=0 "$h" ask "d4-${r#*:}" 5 1 --app duet <<<"x" 2>&1); c=$?; set -e
   [ "$c" = 2 ] && [ ! -e "$tmp/w4/outbox/d4-${r#*:}.sent" ] || fail "$r before the press should not count as sent: $c $out"; ok
 done
 
@@ -211,7 +211,7 @@ osa "send.applescript) printf pressing > \"\$4\"; printf 'sent\\nby=new-message\
 osa "$base
 send.applescript) printf pressing > \"\$4\"; printf 'sent\\nby=input-cleared\\n' ;;
 read.applescript) printf 'reply\\n[result:%s]\\nok\\n[end:%s]\\n' \"\$1\" \"\$1\" ;;"
-out=$(HAND_IT_OFF_WORKDIR="$tmp/w5" HAND_IT_OFF_CONFIG=/nonexistent "$h" ask d5 5 1 --app duet <<<"x" 2>&1) || fail "ask with basis: $out"
+out=$(HIO_WORKDIR="$tmp/w5" HIO_CONFIG=/nonexistent "$h" ask d5 5 1 --app duet <<<"x" 2>&1) || fail "ask with basis: $out"
 grep -qx 'by=input-cleared' "$tmp/w5/outbox/d5.sent" && ! grep -q uncertain "$tmp/w5/outbox/d5.sent" && grep -q 'by input-cleared' <<<"$out" || fail "sent basis in .sent: $(cat "$tmp/w5/outbox/d5.sent") $out"; ok
 
 echo "duet adapter: all $pass checks passed"

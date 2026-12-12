@@ -12,8 +12,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: hand-it-off version
-      placeholder: output of `hand-it-off version`
+      label: hio version
+      placeholder: output of `hio version`
     validations:
       required: true
   - type: input
@@ -36,5 +36,5 @@ body:
   - type: textarea
     id: check
     attributes:
-      label: Output of `hand-it-off check --app <app>`
+      label: Output of `hio check --app <app>`
       render: text
