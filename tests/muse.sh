@@ -32,7 +32,12 @@ done
 [ ! -s "$tmp/calls" ] || fail "the app was touched while off: $(cat "$tmp/calls")"; ok
 "$a" preflight | grep -q '^fail main-chat .*HIO_MUSE_MAIN_CHAT=yes' || fail "preflight while off"; ok
 "$a" explain error:main-chat-off | grep -q 'HIO_MUSE_MAIN_CHAT=yes' || fail "explain main-chat-off"; ok
-HIO_MUSE_MAIN_CHAT=no "$a" status | grep -qx error:main-chat-off || fail "no is off"; ok
+for v in no 1 true YES Yes on ' yes' 'yes ' ''; do
+  [ "$(HIO_MUSE_MAIN_CHAT="$v" "$a" status)" = error:main-chat-off ] || fail "HIO_MUSE_MAIN_CHAT='$v' must leave it off"; ok
+  [ "$(HIO_MUSE_MAIN_CHAT="$v" "$a" send x)" = error:main-chat-off ] || fail "send with HIO_MUSE_MAIN_CHAT='$v'"; ok
+  HIO_MUSE_MAIN_CHAT="$v" "$a" preflight | grep -q '^fail main-chat ' || fail "preflight with HIO_MUSE_MAIN_CHAT='$v'"; ok
+done
+[ ! -s "$tmp/calls" ] || fail "the app was touched while off: $(cat "$tmp/calls")"; ok
 "$a" about | grep -q 'off until HIO_MUSE_MAIN_CHAT=yes' || fail "about while off"; ok
 
 export HIO_MUSE_MAIN_CHAT=yes
@@ -51,7 +56,7 @@ done
 # every error and busy answer has an explanation
 for c in busy:slow busy:frontmost error:main-chat-off error:accessibility error:app-not-running error:no-window error:input-not-found \
          error:input-not-unique error:input-not-empty error:input-unreadable error:activate-failed error:focus-not-input error:paste-failed \
-         error:input-changed error:clipboard-not-restored error:paste-failed-not-cleared error:input-changed-not-cleared \
+         error:input-changed error:clipboard-unsaveable error:clipboard-not-restored error:paste-failed-not-cleared error:input-changed-not-cleared \
          error:user-active-not-cleared error:slow-not-cleared error:message-unreadable error:script-error error:timeout \
          error:duplicate-tag error:reply-split error:end-not-last error:reply-too-large error:reader-missing error:unexpected; do
   [ -n "$("$a" explain "$c")" ] || fail "no explanation for $c"; ok
@@ -61,7 +66,9 @@ done
 
 # arguments: bundle id, message file, a press marker file, the time limit
 : > "$tmp/calls"; osa 'send) echo sent ;;'; "$a" send /tmp/msg >/dev/null
-grep -qE '^send com.meta.endo /tmp/msg /.+ 3$' "$tmp/calls" || fail "send arguments: $(cat "$tmp/calls")"; ok
+grep -qE '^send com.meta.endo /tmp/msg /.+ 3 real /.+/adapters/muse$' "$tmp/calls" || fail "send arguments: $(cat "$tmp/calls")"; ok
+: > "$tmp/calls"; HIO_MUSE_DRY_RUN=1 "$a" send /tmp/msg >/dev/null
+grep -qE ' 3 dry /.+/adapters/muse$' "$tmp/calls" || fail "dry-run arguments: $(cat "$tmp/calls")"; ok
 # record lines after sent are passed on; anything else is not
 osa "send) printf 'sent\nby=input-cleared\nclipboard=restored\nfront=restored\nfocus-ms=900\nnoise line\n' ;;"
 out=$("$a" send x)

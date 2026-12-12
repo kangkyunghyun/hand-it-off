@@ -56,6 +56,6 @@ The old names still work: `HAND_IT_OFF_*`, in the environment or the config file
 | `HIO_PREFLIGHT_TTL` | `600` seconds a passed setup check is remembered |
 | `HIO_DUET_CHANNEL` | `hand-it-off` |
 | `HIO_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
-| `HIO_MUSE_MAIN_CHAT` | unset (off). `yes` lets `--app muse` type into and read your main Muse chat; see [Muse](../README.md#muse-opt-in-uses-your-main-chat) |
+| `HIO_MUSE_MAIN_CHAT` | unset (off). Exactly `yes` lets `--app muse` type into and read your main Muse chat; see [Muse](../README.md#muse-opt-in-uses-your-main-chat) |
 | `HIO_MUSE_APP_ID` | `com.meta.endo` |
 | `HIO_OSA_TIMEOUT` | `30` seconds per AppleScript call; at least 20 (a smaller value is raised to 20, and `check` says so) |

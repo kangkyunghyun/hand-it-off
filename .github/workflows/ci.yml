@@ -29,6 +29,8 @@ jobs:
         run: bash tests/muse.sh
       - name: muse reader (made-up trees, node)
         run: bash tests/muse-read.sh
+      - name: muse send rules (node)
+        run: bash tests/muse-send.sh
       - name: install
         run: bash tests/install.sh
       - name: rename from hand-it-off

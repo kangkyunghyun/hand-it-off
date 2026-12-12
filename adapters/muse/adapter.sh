@@ -2,7 +2,7 @@
 # hio adapter for the Muse Mac app by Meta (unofficial; not affiliated with Meta). Interface: docs/adapters.md.
 # Muse has no conversation hio could use on its own, so this adapter types into the user's main Muse chat and reads
 # it. It does nothing until the user turns that on. Settings (environment only; the core exports config file values):
-#   HIO_MUSE_MAIN_CHAT  yes: allow hio to use the main Muse chat (required; anything else refuses)
+#   HIO_MUSE_MAIN_CHAT  exactly yes: allow hio to use the main Muse chat (required; any other value refuses)
 #   HIO_MUSE_APP_ID     Muse bundle id                                       default com.meta.endo
 #   HIO_OSA_TIMEOUT     seconds one script may run before it is killed       default 30, at least 20
 #   HIO_OSASCRIPT       replaces osascript in tests
@@ -12,7 +12,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 APP_ID=${HIO_MUSE_APP_ID:-com.meta.endo}
 OSA=${HIO_OSASCRIPT:-osascript}
-case ${HIO_MUSE_MAIN_CHAT:-} in yes|YES|Yes|1|true|TRUE|on) ON=1 ;; *) ON="" ;; esac
+# only the exact word yes turns it on; 1, true, YES, on, and anything else leave it off
+ON=""; [ "${HIO_MUSE_MAIN_CHAT:-}" != yes ] || ON=1
 
 TIMEOUT=${HIO_OSA_TIMEOUT:-30}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || TIMEOUT=30
@@ -67,7 +68,8 @@ case $cmd in
     [ -n "$ON" ] || off
     # muse.js writes "pressing" to the marker right before it presses Return; after that any failure is uncertain.
     mark=$(mktemp); trap 'rm -f "$mark"' EXIT
-    r=$(js send "$APP_ID" "${1:?send <file>}" "$mark" "$TIMEOUT" ${HIO_MUSE_DRY_RUN:+dry})
+    mode=real; [ -z "${HIO_MUSE_DRY_RUN:-}" ] || mode=dry
+    r=$(js send "$APP_ID" "${1:?send <file>}" "$mark" "$TIMEOUT" "$mode" "$here")
     c=$(code "${r%%$'\n'*}")
     if [ -s "$mark" ] && [ "$c" != sent ]; then case $c in uncertain*) ;; *) c="uncertain:${c#error:}" ;; esac; fi
     echo "$c"
@@ -95,7 +97,7 @@ case $cmd in
     echo "ok macos"
     [ -z "$raised" ] || echo "ok time-limit ($(raised_note))"
     if [ -z "$ON" ]; then
-      echo "fail main-chat Muse has no conversation hio can use on its own, so hio would type into your main Muse chat and read it (it reads only its own request and the reply after it). To allow that, set HIO_MUSE_MAIN_CHAT=yes in ~/.config/hio/config. Each send brings Muse to the front for about a second and uses the clipboard (restored afterwards)."
+      echo "fail main-chat Muse has no conversation hio can use on its own, so hio would type into your main Muse chat and read it (it reads only its own request and the reply after it). To allow that, set HIO_MUSE_MAIN_CHAT=yes (exactly yes) in ~/.config/hio/config. Each send brings Muse to the front for about a second and uses the clipboard (restored afterwards)."
       exit 0
     fi
     echo "ok main-chat"
@@ -138,7 +140,7 @@ case $cmd in
       busy:slow|slow) echo "Muse was still answering, or the keyboard or mouse was in use, so nothing was sent (any text hio typed was cleared). Wait a moment without typing, then run again." ;;
       busy:*|frontmost) echo "Muse was the frontmost app, so nothing was typed. Switch to another app and run again." ;;
       error:*) "$0" explain "${1#error:}" ;;
-      main-chat-off) echo "the Muse adapter is off: Muse has no conversation of its own for hio, so it would use your main Muse chat. Set HIO_MUSE_MAIN_CHAT=yes in ~/.config/hio/config to allow that. Nothing was sent or read." ;;
+      main-chat-off) echo "the Muse adapter is off: Muse has no conversation of its own for hio, so it would use your main Muse chat. Set HIO_MUSE_MAIN_CHAT=yes (exactly yes; other values such as 1 or true leave it off) in ~/.config/hio/config to allow that. Nothing was sent or read." ;;
       accessibility) echo "Accessibility permission is missing. Enable the app that runs this command (Terminal, iTerm, your agent app) in System Settings > Privacy & Security > Accessibility, then run again." ;;
       app-not-running) echo "Muse is not running. Open Muse and sign in, then run again (bundle id $APP_ID; change it with HIO_MUSE_APP_ID)." ;;
       no-window) echo "Muse shows no chat window. Click Muse in the Dock so its window is open, then run again." ;;
@@ -149,6 +151,7 @@ case $cmd in
       focus-not-input) echo "after clicking Muse's input box, the focus was not in it, so nothing was typed. Look at Muse (a dialog may be open), then run again." ;;
       paste-failed) echo "pasting into Muse's input box did not work, so nothing was sent (the box was cleared). Run again." ;;
       input-changed) echo "Muse's input box changed between pasting and sending, so Return was not pressed and the box was cleared. Run again." ;;
+      clipboard-unsaveable) echo "the clipboard holds something hio cannot save and put back exactly (for example a file promise), so nothing was typed and the clipboard was not touched. Copy some plain text, or anything else, then run again." ;;
       clipboard-not-restored) echo "nothing was sent, but the clipboard could not be put back as it was; it may now hold the hio request. Copy what you need again." ;;
       paste-failed-not-cleared|input-changed-not-cleared|user-active-not-cleared|slow-not-cleared) echo "nothing was sent, but text hio pasted may still be in Muse's input box. Clear it in Muse before running again." ;;
       dry-run) echo "HIO_MUSE_DRY_RUN is set, so the message was pasted and cleared again without pressing Return; nothing was sent." ;;

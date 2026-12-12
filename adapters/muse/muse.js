@@ -179,14 +179,19 @@ function click(src, x, y) {
   $.CGWarpMouseCursorPosition(old);
   $.CGAssociateMouseAndMouseCursorPosition(true);
 }
+// every item of the clipboard with every type and its bytes; missing counts the types whose data could not be read
+// (the clipboard then cannot be put back as it was, so send does not use it)
 function saveBoard(pb) {
-  var items = [], its = pb.pasteboardItems;
+  var items = [], missing = 0, its = pb.pasteboardItems;
   for (var i = 0; i < (its ? its.count : 0); i++) {
     var it = its.objectAtIndex(i), types = it.types, m = [];
-    for (var j = 0; j < types.count; j++) { var t = types.objectAtIndex(j), d = it.dataForType(t); if (d && !d.isNil()) m.push([t, d]); }
+    for (var j = 0; j < types.count; j++) {
+      var t = types.objectAtIndex(j), d = it.dataForType(t);
+      if (d && !d.isNil()) m.push([t, d]); else missing++;
+    }
     items.push(m);
   }
-  return items;
+  return { items: items, missing: missing };
 }
 function restoreBoard(pb, items) {
   pb.clearContents;
@@ -198,12 +203,14 @@ function restoreBoard(pb, items) {
     a.addObject(it);
   });
   if (!pb.writeObjects(a)) return false;
-  // check it back: the same number of items, each with the same types and bytes
-  var back = saveBoard(pb);
-  if (back.length !== items.length) return false;
+  // check it back: the same number of items, each with the same types and bytes, and nothing unreadable
+  var b = saveBoard(pb), back = b.items;
+  if (b.missing || back.length !== items.length) return false;
   for (var i = 0; i < items.length; i++) {
     if (back[i].length !== items[i].length) return false;
-    for (var j = 0; j < items[i].length; j++) if (!back[i][j][1].isEqualToData(items[i][j][1])) return false;
+    for (var j = 0; j < items[i].length; j++) {
+      if (!back[i][j][0].isEqualToString(items[i][j][0]) || !back[i][j][1].isEqualToData(items[i][j][1])) return false;
+    }
   }
   return true;
 }
@@ -221,8 +228,11 @@ function writeFile(path, text) {
   $(text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
 }
 
-function send(id, file, mark, limit, dry) {
+function send(id, file, mark, limit, dry, dir) {
   var started = now();
+  var rulesSrc = readFile(dir + '/send-rules.js');
+  if (rulesSrc === null) return 'error:reader-missing';
+  var S = eval(rulesSrc + '\n;MuseSendRules');
   var msg = readFile(file);
   if (msg === null || msg === '') return 'error:message-unreadable';
   if (!$.AXIsProcessTrusted()) return 'error:accessibility';
@@ -243,7 +253,9 @@ function send(id, file, mark, limit, dry) {
   var ws = $.NSWorkspace.sharedWorkspace, prev = ws.frontmostApplication;
   var prevId = prev && !prev.isNil() ? ObjC.unwrap(prev.bundleIdentifier) : '';
   var prevAx = prev && !prev.isNil() ? $.AXUIElementCreateApplication(prev.processIdentifier) : null;
-  var pb = $.NSPasteboard.generalPasteboard, saved = saveBoard(pb), pasted = false;
+  var pb = $.NSPasteboard.generalPasteboard, snapshot = saveBoard(pb), saved = snapshot.items, pasted = false;
+  // a clipboard that cannot be saved whole cannot be put back: fail before touching anything
+  if (!S.usableBoard(snapshot)) return 'error:clipboard-unsaveable';
   var src = $.CGEventSourceCreate(1), lastEvent = 0, tookFocus = 0, pressed = false;
   var result = 'error:unexpected', fields = [];
   var userMoved = function () { return idle() + 0.05 < now() - lastEvent; };
@@ -269,6 +281,7 @@ function send(id, file, mark, limit, dry) {
       click(src, x + w / 2, y + h / 2); lastEvent = now();
       delay(0.3);   // the click moves the focus from the box's frame into its text field
       if (!waitFor(focusedComposer, 1)) return 'error:focus-not-input';
+      if (userMoved()) return 'busy:user-active';   // nothing typed yet
       pb.clearContents; pb.setStringForType($(msg), $.NSPasteboardTypeString); pasted = true;
       key(src, 9, $.kCGEventFlagMaskCommand); lastEvent = now();
       var filled = waitFor(function () { var cc = composers(win); return cc.length === 1 && boxState(cc[0]) === 'text'; }, 2);
@@ -276,41 +289,47 @@ function send(id, file, mark, limit, dry) {
       var cc = composers(win);
       fields.push('box-height=' + Math.round(num(cc.length === 1 ? cc[0] : c[0], 'AXSize', 'h') || 0) + '-from-' + Math.round(h));
       if (!filled || cc.length !== 1) return clear() ? 'error:paste-failed' : 'error:paste-failed-not-cleared';
-      if (userMoved()) return clear() ? 'busy:user-active' : 'error:user-active-not-cleared';
-      if (now() - started > limit - spare) return clear() ? 'busy:slow' : 'error:slow-not-cleared';
-      if (!bool(app.ax, 'AXFrontmost') || !focusedComposer() || boxState(cc[0]) !== 'text') {
+      // The press marker goes first, so that nothing but the last check stands between that check and Return. If
+      // the check fails, the marker is emptied again: nothing was pressed.
+      writeFile(mark, 'pressing');
+      var f = attr(app.ax, 'AXFocusedUIElement'), inBox = !!f && isComposer(f);
+      var g = S.gate({
+        frontmost: bool(app.ax, 'AXFrontmost'), focusInBox: inBox, box: inBox ? boxState(f) : 'unknown',
+        elapsed: now() - started, limit: limit, spare: spare, sincePaste: now() - lastEvent, idle: idle()
+      });
+      if (g === 'press' && !dry) {
+        key(src, 36);   // Return sends from Muse's input box
+        pressed = true;
+        lastEvent = now();
+      } else {
+        writeFile(mark, '');
+        if (dry && g === 'press') return clear() ? 'error:dry-run' : 'error:dry-run-not-cleared';   // HIO_MUSE_DRY_RUN
+        if (g === 'user-active') return clear() ? 'busy:user-active' : 'error:user-active-not-cleared';
+        if (g === 'slow') return clear() ? 'busy:slow' : 'error:slow-not-cleared';
         return clear() ? 'error:input-changed' : 'error:input-changed-not-cleared';
       }
-      if (dry) return clear() ? 'error:dry-run' : 'error:dry-run-not-cleared';   // HIO_MUSE_DRY_RUN: everything but Return
-      writeFile(mark, 'pressing');
-      pressed = true;
-      key(src, 36);   // Return sends from Muse's input box
-      lastEvent = now();
       var gone = waitFor(function () { var d = composers(win); return d.length === 1 && boxState(d[0]) !== 'text'; }, 6);
       if (gone) fields.push('by=input-cleared');
       return gone ? 'sent' : 'uncertain:input-not-cleared';
   };
+  var clipboard = 'not-used', front = 'not-needed';
   try {
     result = steps();
   } catch (e) {
     result = pressed ? 'uncertain:script-error' : 'error:script-error';
-  } finally {
-    if (pasted || saved.length) {
-      var restored = restoreBoard(pb, saved);
-      fields.push('clipboard=' + (restored ? 'restored' : 'not-restored'));
-      // nothing was sent: the clipboard matters more than why it stopped, so say that
-      if (!restored && !pressed) result = 'error:clipboard-not-restored';
-    }
-    if (tookFocus) {
-      if (prevId && prevId !== id) {
-        bringFront(prevId);
-        var back = waitFor(function () { return prevAx ? bool(prevAx, 'AXFrontmost') : false; }, 2);
-        fields.push('front=' + (back ? 'restored' : 'not-restored'));
-      }
-      fields.push('focus-ms=' + Math.round((now() - tookFocus) * 1000));
-    }
   }
-  return [result].concat(fields).join('\n');
+  // Put everything back. Each part is tried on its own, so a failure of one does not skip the other.
+  if (pasted) {
+    try { clipboard = restoreBoard(pb, saved) ? 'restored' : 'not-restored'; } catch (e) { clipboard = 'not-restored'; }
+  }
+  if (tookFocus && prevId && prevId !== id) {
+    try {
+      bringFront(prevId);
+      front = waitFor(function () { return prevAx ? bool(prevAx, 'AXFrontmost') : false; }, 2) ? 'restored' : 'not-restored';
+    } catch (e) { front = 'not-restored'; }
+  }
+  return S.finish({ result: result, pressed: pressed, clipboard: clipboard, front: front, extra: fields,
+    focusMs: tookFocus ? (now() - tookFocus) * 1000 : null });
 }
 
 // ---- read ----
@@ -398,7 +417,7 @@ function run(argv) {
       case 'trusted': return $.AXIsProcessTrusted() ? 'trusted' : 'not-trusted';
       case 'status': return status(argv[1]);
       case 'preflight': return preflight(argv[1]);
-      case 'send': return send(argv[1], argv[2], argv[3], parseFloat(argv[4]) || 30, argv[5] === 'dry');
+      case 'send': return send(argv[1], argv[2], argv[3], parseFloat(argv[4]) || 30, argv[5] === 'dry', argv[6]);
       case 'read': return read(argv[1], argv[2], argv[3]);
       default: return 'error:unknown-command';
     }
