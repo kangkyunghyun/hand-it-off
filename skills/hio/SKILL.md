@@ -1,6 +1,6 @@
 ---
 name: hio
-description: hio (hand it off; formerly hand-it-off) hands a task the user asked for to a personal agent app on this Mac (Claude Duet; Muse by Meta when the user turned it on) and brings the app's reply back into this conversation. macOS only. The hio command (run `hio`) types the request into the app's dedicated conversation window through macOS Accessibility and saves only the one tagged reply to a local file. Duet's main conversation is never used; Muse, which has no separate conversation, is used only when the user set HIO_MUSE_MAIN_CHAT=yes, and then hio types into the user's main Muse chat and reads only its own request and the reply after it. Use when the user says "hand this off", "hand it off to", "delegate this to an agent app", "send this to another agent", or names the app, for example "ask Duet", "hand this to Duet", "have Duet research this", "run this on Duet", or in Korean "넘겨", "다른 에이전트한테 맡겨", "듀엣한테 맡겨", "듀엣에 시켜", "듀엣한테 넘겨", "Duet에 맡겨", "듀엣으로 조사해". Unofficial; not affiliated with Anthropic or Meta.
+description: hio (hand it off; formerly hand-it-off) hands a task the user asked for to a personal agent app on this Mac (Claude Duet; Muse by Meta and Pickle when the user turned them on) and brings the app's reply back into this conversation. macOS only. The hio command (run `hio`) types the request into the app's dedicated conversation window through macOS Accessibility and saves only the one tagged reply to a local file. Duet's main conversation is never used; Muse and Pickle are used only after the user turns on HIO_MUSE_MAIN_CHAT or HIO_PICKLE_MAIN_CHAT; hio then types into that app's main chat and reads only its own request and reply. Use when the user says "hand this off", "hand it off to", "delegate this to an agent app", "send this to another agent", or names the app, for example "ask Duet", "hand this to Duet", "have Duet research this", "run this on Duet", or in Korean "넘겨", "다른 에이전트한테 맡겨", "듀엣한테 맡겨", "듀엣에 시켜", "듀엣한테 넘겨", "Duet에 맡겨", "듀엣으로 조사해". Unofficial; not affiliated with Anthropic or Meta.
 ---
 
 # hio
@@ -17,8 +17,9 @@ Use `hio` if it is on PATH (`command -v hio`). Otherwise try `~/.hio/bin/hio` (t
 |---|---|---|
 | Claude Duet | `duet` | supported (default) |
 | Muse by Meta | `muse` | off until the user sets `HIO_MUSE_MAIN_CHAT=yes`; then it types into the user's main Muse chat |
+| Pickle | `pickle` | off until the user sets `HIO_PICKLE_MAIN_CHAT=yes`; then it types into the user's main Pickle chat |
 
-If the user names an app, pass it with `--app`. Otherwise the default is `HIO_APP`, else `duet`. Never set `HIO_MUSE_MAIN_CHAT` yourself: if `check --app muse` says it is off, tell the user what it means (hio would type into their main Muse chat, bring Muse to the front for about a second per send, and use the clipboard) and let them decide.
+If the user names an app, pass it with `--app`. Otherwise the default is `HIO_APP`, else `duet`. Never set `HIO_MUSE_MAIN_CHAT` or `HIO_PICKLE_MAIN_CHAT` yourself (Pickle works the same way, through Accessibility only, without bringing Pickle to the front): if `check --app muse` says it is off, tell the user what it means (hio would type into their main Muse chat, bring Muse to the front for about a second per send, and use the clipboard) and let them decide.
 
 ## Use it
 
@@ -89,4 +90,5 @@ Environment variables win over `~/.config/hio/config` (`KEY=VALUE` lines, never 
 - Link addresses are not readable from Duet's window, so the message asks for plain-text URLs. If a result names sources without URLs, say so instead of guessing them.
 - Only `.md`, `.csv`, and small images come back (as text in the reply; images as base64). PDFs and other attachments stay in the dedicated app window.
 - Muse: each send brings Muse to the front for about a second and uses the clipboard (put back afterwards); keys the user types in that second can land in Muse. Muse shows replies formatted, so bold and italics are lost and a link comes back as `text (address)`; headings, lists, tables, and code blocks come back.
+- Pickle: the main chat must be the conversation shown in Pickle; hio does not switch to it. Pickle can act on the user's mail; the request asks it to answer only in the chat.
 - Not supported yet: binary attachments, Duet's connected-computer mode, and recurring Duet tasks.

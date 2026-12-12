@@ -32,3 +32,12 @@ hio가 보내는 요청은 Duet에게 맥 폴더와 연결된 컴퓨터를 쓰�
   These character changes are how Muse shows the text; whether Muse's own text has them is not visible from outside.
 - Muse first answers with a short "working on it" note and posts the result later as another message. The reader skips messages without the start marker, so the note and notifications in between stay out. If Muse splits the result itself over two messages, reading fails with `reply-split` and the reply stays in the chat.
 - Tested on one Mac with Muse 16.0, Korean UI.
+
+## Pickle
+
+- hio types into the user's main Pickle chat and reads it, only with `HIO_PICKLE_MAIN_CHAT=yes`.
+- Sending uses Accessibility only (set the input box, press its Send button); Pickle is not brought to the front and the clipboard is not used. The main chat must be the conversation shown; hio does not switch to it.
+- Who wrote a row is told by the side of its bubble, which only rows on screen have. Rows off screen carry no side, so a reply row that scrolled away is accepted by its markers alone.
+- Pickle can act on the user's mail. The request asks it to answer only in the chat; hio cannot enforce that.
+- The message list can change with Pickle's server-side UI without an app update.
+- Tested on one Mac with Pickle 1.1.3, Korean UI. TODO-PICKLE-LIVE

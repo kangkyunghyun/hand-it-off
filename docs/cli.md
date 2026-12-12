@@ -26,7 +26,7 @@ To get a file back, ask for it by name in the request (for example "a Markdown t
 
 ## Setup check
 
-`ask`, `post`, `open`, and `wait` (while a reply is pending) first check, in order: macOS, the app installed, the app running, Automation permission for System Events, Accessibility permission, the app's main window (signed in), window tabbing set to manual, the dedicated channel, and its window. For Muse: macOS, `HIO_MUSE_MAIN_CHAT=yes`, Muse installed and running, Accessibility permission, Muse's chat window, its input box (English or Korean labels), and its message list. If anything is missing, nothing is sent or read: the command prints only the missing steps, numbered, and exits 6. A full pass is remembered for `HIO_PREFLIGHT_TTL` seconds (default 600) per version, app, and app settings; any failure or app error checks again. `check` always checks and shows every line.
+`ask`, `post`, `open`, and `wait` (while a reply is pending) first check, in order: macOS, the app installed, the app running, Automation permission for System Events, Accessibility permission, the app's main window (signed in), window tabbing set to manual, the dedicated channel, and its window. For Muse: macOS, `HIO_MUSE_MAIN_CHAT=yes`, Muse installed and running, Accessibility permission, Muse's chat window, its input box (English or Korean labels), and its message list. For Pickle: macOS, `HIO_PICKLE_MAIN_CHAT=yes`, Pickle installed and running, Accessibility permission, its chat window, the main chat shown, its input box, and its message list. If anything is missing, nothing is sent or read: the command prints only the missing steps, numbered, and exits 6. A full pass is remembered for `HIO_PREFLIGHT_TTL` seconds (default 600) per version, app, and app settings; any failure or app error checks again. `check` always checks and shows every line.
 
 ## Exit codes
 
@@ -58,4 +58,6 @@ The old names still work: `HAND_IT_OFF_*`, in the environment or the config file
 | `HIO_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
 | `HIO_MUSE_MAIN_CHAT` | unset (off). Exactly `yes` lets `--app muse` type into and read your main Muse chat; see [Muse](../README.md#muse-opt-in-uses-your-main-chat) |
 | `HIO_MUSE_APP_ID` | `com.meta.endo` |
+| `HIO_PICKLE_MAIN_CHAT` | unset (off). Exactly `yes` lets `--app pickle` type into and read your main Pickle chat; see [Pickle](../README.md#pickle-opt-in-uses-your-main-chat) |
+| `HIO_PICKLE_APP_ID` | `com.pickle.desktop` |
 | `HIO_OSA_TIMEOUT` | `30` seconds per AppleScript call; at least 20 (a smaller value is raised to 20, and `check` says so) |

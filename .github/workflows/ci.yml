@@ -31,6 +31,10 @@ jobs:
         run: bash tests/muse-read.sh
       - name: muse send rules (node)
         run: bash tests/muse-send.sh
+      - name: pickle adapter
+        run: bash tests/pickle.sh
+      - name: pickle reader and send rules (node)
+        run: bash tests/pickle-read.sh && bash tests/pickle-send.sh
       - name: install
         run: bash tests/install.sh
       - name: rename from hand-it-off

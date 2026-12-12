@@ -5,6 +5,7 @@ macOS only.
 | | Name | Status | Skill folder or method | Docs | Checked |
 |---|---|---|---|---|---|
 | Target app | Claude Duet | supported | `--app duet` | | Ran on the test Mac |
+| Target app | Pickle | supported, opt-in | `--app pickle` with `HIO_PICKLE_MAIN_CHAT=yes`; types into and reads the user's main Pickle chat | | Ran on the test Mac (Pickle 1.1.3, Korean UI) |
 | Target app | Muse by Meta | supported, opt-in | `--app muse` with `HIO_MUSE_MAIN_CHAT=yes`; types into and reads the user's main Muse chat | | Ran on the test Mac (Muse 16.0, Korean UI) |
 | Coding agent | Claude Code | supported | `~/.claude/skills`, or the plugin | [skills](https://code.claude.com/docs/en/skills), [plugin marketplaces](https://code.claude.com/docs/en/plugins/create-marketplace) | Plugin installed from this repo; skill listed by `claude plugin details` |
 | Coding agent | Codex | supported | `~/.agents/skills` | [Codex skills](https://learn.chatgpt.com/docs/build-skills) | Ran on the test Mac (`codex exec`) |

@@ -11,9 +11,11 @@ When you change README.md, change README.ko.md in the same commit (see AGENTS.md
 - Muse by Meta adapter (`--app muse`). Muse has no conversation of its own for hio, so this adapter types into the user's main Muse chat and reads it, and only after the user sets `HIO_MUSE_MAIN_CHAT=yes` (exactly `yes`). Each send brings Muse to the front for about a second, pastes through the clipboard, presses Return, and puts back the front app, the pointer, and the clipboard. The reader drops every message before hio's own request in code and turns only the tagged reply into text. See README and `docs/adapters.md`.
 - The core keeps the adapter's `key=value` lines after a send in `outbox/<id>.sent` (for Muse: whether the clipboard and the front app came back, and how long Muse was in front), and says so when the clipboard could not be put back.
 
+- Pickle adapter (`--app pickle`). Pickle has no conversation of its own for hio, so this adapter types into the user's main Pickle chat and reads it, and only after the user sets `HIO_PICKLE_MAIN_CHAT=yes` (exactly `yes`). It works through Accessibility only: it sets the input box, presses the Send button next to it, and reads the chat; Pickle is not brought to the front and the clipboard is not used. The reader drops every message before hio's own request in code and returns only the tagged reply.
+
 ### Changed
 
-- AGENTS.md and `docs/adapters.md` state the Muse exception to the dedicated-conversation rule. Duet is unchanged.
+- AGENTS.md and `docs/adapters.md` state the Muse and Pickle exceptions to the dedicated-conversation rule. Duet is unchanged.
 
 ## 0.2.0 (2026-12-12)
 
