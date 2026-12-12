@@ -550,4 +550,14 @@ run ask lists1 10 1 <<<"Lists"
 want=$(printf '%s\n' '# Title' '1. first' '2. second' '- dot' '```' $'\t1. \tcode stays' $'\t\342\200\242\tcode stays' '```' '3. third')
 [ "$code" = 0 ] && [ "$(sed '/^$/d' "$W/outbox/lists1.md")" = "$want" ] || fail "lists: $code $(cat "$W/outbox/lists1.md" 2>/dev/null) $out"; ok
 
+# fences close as in CommonMark: same character, at least as long, nothing after it. A ``` line inside a ```` fence and
+# a ``` line inside a ~~~ fence do not close it, so the list-like code lines after them stay as they are.
+printf '%s\n' '[result:TAG]' '````' '```markdown' $'\t1. \tcode one' '```' $'\t2. \tcode two' '````' $'\t1. \tafter four' \
+  '~~~' '```' $'\t1. \ttilde code' '~~~~' $'\t2. \tafter tilde' '```js' $'\t\342\200\242\tjs code' '``` ' $'\t\342\200\242\tafter js' '[end:TAG]' > "$tmp/fences"
+fake "read) printf 'reply\\n'; sed \"s/TAG/\$2/g\" $tmp/fences ;;"
+run ask fences1 10 1 <<<"Fences"
+want=$(printf '%s\n' '````' '```markdown' $'\t1. \tcode one' '```' $'\t2. \tcode two' '````' '1. after four' \
+  '~~~' '```' $'\t1. \ttilde code' '~~~~' '2. after tilde' '```js' $'\t\342\200\242\tjs code' '```' '- after js')
+[ "$code" = 0 ] && [ "$(sed '/^$/d' "$W/outbox/fences1.md")" = "$want" ] || fail "fences: $code $(cat "$W/outbox/fences1.md" 2>/dev/null) $out"; ok
+
 echo "core: all $pass checks passed"

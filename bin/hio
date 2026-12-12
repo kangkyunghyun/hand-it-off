@@ -598,10 +598,21 @@ new_id() { # new [id] < request: write inbox/<id>.md and print the id
 }
 
 md_lists() { # standard input to output: Duet's list items as Markdown, outside code fences; no trailing spaces
-  awk '/^[ \t]*```/ { fence = !fence }
-    !fence && /^\t•[ \t]*\t/ { sub(/^\t•[ \t]*\t/, "- ") }
-    !fence && /^\t[0-9]+\.[ \t]*\t/ { match($0, /^\t[0-9]+\./); n = substr($0, 2, RLENGTH - 1); sub(/^\t[0-9]+\.[ \t]*\t/, ""); $0 = n " " $0 }
-    { sub(/[ \t\r]+$/, ""); print }'
+  # A fence opens with three or more backticks or tildes (a backtick fence's info string has no backtick) and closes
+  # only with the same character, at least as many, and nothing else on the line, as in CommonMark. So a ``` line
+  # inside a ```` fence, or a ``` line inside a ~~~ fence, does not close it.
+  awk '{ sub(/[ \t\r]+$/, ""); t = $0; sub(/^ +/, "", t) }
+    fence {
+      if (match(t, /^(`+|~+)/) && RLENGTH >= flen && substr(t, 1, 1) == fch && RLENGTH == length(t)) fence = 0
+      print; next
+    }
+    match(t, /^(```+|~~~+)/) {
+      fch = substr(t, 1, 1); flen = RLENGTH
+      if (fch == "~" || index(substr(t, flen + 1), "`") == 0) { fence = 1; print; next }
+    }
+    /^\t•[ \t]*\t/ { sub(/^\t•[ \t]*\t/, "- ") }
+    /^\t[0-9]+\.[ \t]*\t/ { match($0, /^\t[0-9]+\./); n = substr($0, 2, RLENGTH - 1); sub(/^\t[0-9]+\.[ \t]*\t/, ""); $0 = n " " $0 }
+    { print }'
 }
 
 ROOT=$(cd "$here/.." && pwd -P)   # the checkout: bin/, adapters/, skills/
