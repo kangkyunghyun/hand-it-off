@@ -58,6 +58,25 @@ echo "Compare the free tiers of three public weather APIs. Table with limits and
 
 The reply is printed and saved to `~/.local/share/hio/outbox/<id>.md`. Commands, exit codes, and settings: [docs/cli.md](docs/cli.md).
 
+To hand a task over without waiting for the reply, use `new` and `post`: `echo "..." | hio new` prints an id, `hio post <id>` sends it and returns. `hio wait <id>` fetches the reply later.
+
+## Muse (opt-in, uses your main chat)
+
+Muse by Meta has no conversation that hio could have to itself, so with `--app muse` hio **types into your main Muse chat and reads that chat**. It is off until you turn it on:
+
+```bash
+echo 'HIO_MUSE_MAIN_CHAT=yes' >> ~/.config/hio/config
+hio check --app muse
+```
+
+What it does there:
+
+- **Reading.** It reads the chat through Accessibility, without clicking or scrolling. It looks only at its own request (a line `[hio request <id>-<n>]`) and the reply Muse writes after it. Everything before the request is dropped in code and never saved, printed, or logged. Other Muse messages after it (a "working on it" note, notifications) are skipped too.
+- **Sending.** Muse's input box cannot be filled through Accessibility, so each send brings Muse to the front for about a second (1.5 to 1.7 s in three live runs), clicks the middle of the input box, pastes the request, and presses Return. Then it puts back the app that was in front, the pointer position, and the clipboard (every item and type).
+  - It starts only when Muse is not the frontmost app, the input box is empty, and the keyboard and mouse have been idle for 2 seconds.
+  - Keys you type during that second can still land in Muse. If hio notices input after its own, it clears the box and does not send.
+- **Results.** Muse shows replies formatted, so hio rebuilds the Markdown from the screen: headings, lists, tables, and code blocks come back with their lines, columns, and indentation, while bold and italics are lost and a link comes back as `text (address)`. Muse also shows some characters typographically (`---` as `—`, some straight quotes as curly ones), and hio reads them as shown.
+
 ## Supported
 
 macOS only.
@@ -86,14 +105,14 @@ Details and a Claude Code allow list: [SECURITY.md](SECURITY.md).
 ## Limitations
 
 - macOS only.
-- Duet was tested with Korean UI only; English UI is untested.
+- Duet was tested with Korean UI only; English UI is untested. Muse was tested with Korean UI only.
 - To read a reply longer than the window, hio scrolls the dedicated window's message list (never the main window) and leaves it scrolled to the bottom.
 
 More: [docs/limitations.md](docs/limitations.md).
 
 ## Roadmap and development
 
-Next: the Muse adapter; an MCP server and a listing in the official Claude Code plugin directory later. To work on hio or add an app, see [AGENTS.md](AGENTS.md) and [docs/adapters.md](docs/adapters.md).
+Next: an MCP server and a listing in the official Claude Code plugin directory. To work on hio or add an app, see [AGENTS.md](AGENTS.md) and [docs/adapters.md](docs/adapters.md).
 
 ## Disclaimer
 

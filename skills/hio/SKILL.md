@@ -1,6 +1,6 @@
 ---
 name: hio
-description: hio (hand it off; formerly hand-it-off) hands a task the user asked for to a personal agent app on this Mac (Claude Duet now; Muse by Meta planned) and brings the app's reply back into this conversation. macOS only. The hio command (run `hio`) types the request into the app's dedicated conversation window through macOS Accessibility and saves only the one tagged reply to a local file. The user's main conversation in that app is never used. Use when the user says "hand this off", "hand it off to", "delegate this to an agent app", "send this to another agent", or names the app, for example "ask Duet", "hand this to Duet", "have Duet research this", "run this on Duet", or in Korean "넘겨", "다른 에이전트한테 맡겨", "듀엣한테 맡겨", "듀엣에 시켜", "듀엣한테 넘겨", "Duet에 맡겨", "듀엣으로 조사해". Unofficial; not affiliated with Anthropic or Meta.
+description: hio (hand it off; formerly hand-it-off) hands a task the user asked for to a personal agent app on this Mac (Claude Duet; Muse by Meta when the user turned it on) and brings the app's reply back into this conversation. macOS only. The hio command (run `hio`) types the request into the app's dedicated conversation window through macOS Accessibility and saves only the one tagged reply to a local file. Duet's main conversation is never used; Muse, which has no separate conversation, is used only when the user set HIO_MUSE_MAIN_CHAT=yes, and then hio types into the user's main Muse chat and reads only its own request and the reply after it. Use when the user says "hand this off", "hand it off to", "delegate this to an agent app", "send this to another agent", or names the app, for example "ask Duet", "hand this to Duet", "have Duet research this", "run this on Duet", or in Korean "넘겨", "다른 에이전트한테 맡겨", "듀엣한테 맡겨", "듀엣에 시켜", "듀엣한테 넘겨", "Duet에 맡겨", "듀엣으로 조사해". Unofficial; not affiliated with Anthropic or Meta.
 ---
 
 # hio
@@ -16,9 +16,9 @@ Use `hio` if it is on PATH (`command -v hio`). Otherwise try `~/.hio/bin/hio` (t
 | App | `--app` | Status |
 |---|---|---|
 | Claude Duet | `duet` | supported (default) |
-| Muse by Meta | `muse` | planned; answers "not implemented yet" |
+| Muse by Meta | `muse` | off until the user sets `HIO_MUSE_MAIN_CHAT=yes`; then it types into the user's main Muse chat |
 
-If the user names an app, pass it with `--app`. Otherwise the default is `HIO_APP`, else `duet`. Do not pick a planned app.
+If the user names an app, pass it with `--app`. Otherwise the default is `HIO_APP`, else `duet`. Never set `HIO_MUSE_MAIN_CHAT` yourself: if `check --app muse` says it is off, tell the user what it means (hio would type into their main Muse chat, bring Muse to the front for about a second per send, and use the clipboard) and let them decide.
 
 ## Use it
 
@@ -44,7 +44,7 @@ If the user names an app, pass it with `--app`. Otherwise the default is `HIO_AP
 | 6 | Setup needed; nothing was sent | Give the printed steps to the user in order, wait until they are done, then run `check` again |
 | 7 | The request went out, but its reply could not be read or saved | Never post it again on your own: the app already has the request, and sending it again makes it do the work twice. If the message names a fix (for example a closed window), do it, then run `hio wait <id>`. Otherwise tell the user the reply is in the dedicated app window, and send a new request only if the user asks |
 
-`ask` prints the id first (stderr). The pieces are separate commands too: `new` saves a request and prints its id, `post <id>` sends it, `wait <id> [limit] [interval]` waits (default 1800 s, every 15 s; it uses the app the id was sent to), `status` lists requests, `retry <id>` moves the last attempt aside without deleting it (an uncertain send needs `--force`, and only after the user checked), `prompt <id>` prints the message `post` would type. Every command takes `--app <app>`. `hio help` lists everything.
+To hand a task over without waiting for the reply, run `hio new` (request on standard input; prints the id) and then `hio post <id>`; `hio wait <id>` fetches the reply later. `ask` prints the id first (stderr). The pieces are separate commands too: `new` saves a request and prints its id, `post <id>` sends it, `wait <id> [limit] [interval]` waits (default 1800 s, every 15 s; it uses the app the id was sent to), `status` lists requests, `retry <id>` moves the last attempt aside without deleting it (an uncertain send needs `--force`, and only after the user checked), `prompt <id>` prints the message `post` would type. Every command takes `--app <app>`. `hio help` lists everything.
 
 Long replies, code blocks, and tables are fine. Duet splits a reply into several messages (each code block is one); they are joined in order, and code comes back inside code fences. A reply longer than the dedicated window is read by scrolling that window.
 
@@ -88,4 +88,5 @@ Environment variables win over `~/.config/hio/config` (`KEY=VALUE` lines, never 
 - A reply longer than the window is read by scrolling the dedicated window. If part of it between the markers cannot be seen (`reply-gap-up`, `reply-gap-down`) or scrolling does not reach the start or the end in time (`start-too-far`, `end-too-far`), reading exits 7 and the reply stays in the window. If the user brings the app to the front while it scrolls, it stops and reads again later.
 - Link addresses are not readable from Duet's window, so the message asks for plain-text URLs. If a result names sources without URLs, say so instead of guessing them.
 - Only `.md`, `.csv`, and small images come back (as text in the reply; images as base64). PDFs and other attachments stay in the dedicated app window.
-- Not supported yet: Muse, binary attachments, Duet's connected-computer mode, and recurring Duet tasks.
+- Muse: each send brings Muse to the front for about a second and uses the clipboard (put back afterwards); keys the user types in that second can land in Muse. Muse shows replies formatted, so bold and italics are lost and a link comes back as `text (address)`; headings, lists, tables, and code blocks come back.
+- Not supported yet: binary attachments, Duet's connected-computer mode, and recurring Duet tasks.

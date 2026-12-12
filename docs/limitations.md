@@ -12,7 +12,22 @@
 - Images come as base64, because Duet's chat refuses raw SVG markup. Duet has to write out every base64 character, so only small images are practical: in the live run a 649-byte SVG and a 141-byte PNG. Duet sends each file section as a message of its own; the reader joins them (8 messages in the live runs).
 - The warning for a saved SVG (script, event handler, external reference, and the like) is not complete: an SVG without a warning can still be unsafe in a browser. Open received SVGs in an image viewer.
 - PDFs and other attachments are not received. Duet keeps no local copy of an attachment until someone opens or saves it, the attachment card shows no file path, and its save and open actions show windows (a save sheet, Finder, Preview), so they stay in the dedicated window.
-- Not supported yet: Muse, binary attachments, Duet's connected-computer mode, recurring Duet tasks.
+- Not supported yet: binary attachments, Duet's connected-computer mode, recurring Duet tasks.
+- Muse: see [Muse](#muse) below.
 - Requests sent by hio tell Duet not to use Mac folders or a connected computer, so Duet does not read or write files on this Mac or run commands here. For coding tasks, ask for the result as code blocks and have a local coding agent apply it.
 
 hio가 보내는 요청은 Duet에게 맥 폴더와 연결된 컴퓨터를 쓰지 말라고 지시합니다. 그래서 Duet은 이 맥의 파일을 읽거나 쓰거나 명령을 실행하지 않습니다. 코딩 일은 결과를 코드 블록으로 받아 로컬 에이전트가 반영하는 방식으로 맡기세요.
+
+## Muse
+
+- hio types into the user's main Muse chat and reads it, only with `HIO_MUSE_MAIN_CHAT=yes`.
+- Each send brings Muse to the front, clicks its input box, and pastes through the clipboard (measured 1,606, 1,547, and 1,633 ms in three live runs). Keys or clicks the user makes in that moment can land in Muse. hio checks for input after its own last event before pressing Return, and clears the box instead of sending if it sees any, but input that comes between its paste and that check and leaves no trace on the box is not caught. The clipboard is put back with every item and type; a failure is recorded as `clipboard=not-restored` and printed.
+- Whether the input box is empty is read from the labels inside it, because its text is not in the accessibility tree. A draft in the box shows the Send label, so it is not overwritten. Only English and Korean labels are known.
+- Muse shows replies formatted, and the reader rebuilds Markdown from the screen. In the live runs, against text Muse was asked to copy exactly:
+  - A 5-row, 4-column table came back with all rows and columns (Muse 16.0 shows a table as lines of text, not as a table). One cell `---` came back as `—`.
+  - A 13-line Python code block came back with all 307 characters, its line breaks, indentation, fences, and language label. Two straight double quotes came back as `”`.
+  - A nested list came back with its items and numbers; the nested items are indented by 3 spaces instead of 2.
+  - Bold and italics are lost (`**` and `*`, 6 characters in the test line). A link comes back as `text (address)`, keeping its address.
+  These character changes are how Muse shows the text; whether Muse's own text has them is not visible from outside.
+- Muse first answers with a short "working on it" note and posts the result later as another message. The reader skips messages without the start marker, so the note and notifications in between stay out. If Muse splits the result itself over two messages, reading fails with `reply-split` and the reply stays in the chat.
+- Tested on one Mac with Muse 16.0, Korean UI.

@@ -291,20 +291,24 @@ post() { # post <id>: send inbox/<id>.md through the selected app
   # a new tag per attempt from a counter that only grows, so an older attempt's reply is never read as this one
   tag="$id-$(bump_attempt "$id")"
   render "$tag" "$IN/$id.md" "$tpl" > "$msg"
-  local full by
+  local full by extra
   full=$(send_checked "$msg"); r=${full%%$'\n'*}
+  # key=value lines after the result are kept in the record (for example by=input-cleared, what showed that it went
+  # out; Muse adds whether the clipboard and the front app came back). The core's own keys are never taken from them.
+  extra=$(printf '%s\n' "$full" | sed 1d | grep -E '^[a-z][a-z-]*=[a-z0-9-]+$' | grep -vE '^(sent|app|tag|uncertain|answer)=' | head -n 8 || true)
   case $r in
     sent)
-      # what showed that it went out, if the adapter says (for example by=input-cleared), goes into the record
-      by=$(printf '%s\n' "$full" | sed -n 's/^by=\([a-z-]*\)$/\1/p' | head -n 1)
-      record_sent "$id" "$tag"; [ -z "$by" ] || echo "by=$by" >> "$OUT/$id.sent"
-      note "sent $id to $APP (tag $tag${by:+, by $by})"; return 0 ;;
+      by=$(printf '%s\n' "$extra" | sed -n 's/^by=\([a-z-]*\)$/\1/p' | head -n 1)
+      record_sent "$id" "$tag"; [ -z "$extra" ] || printf '%s\n' "$extra" >> "$OUT/$id.sent"
+      note "sent $id to $APP (tag $tag${by:+, by $by})"
+      ! grep -qx 'clipboard=not-restored' <<<"$extra" || note "the clipboard could not be put back as it was; it may hold the request text"
+      return 0 ;;
     busy:*) busy_die "$r" ;;
     error:*) core_error "$r" ;;   # the adapter reports error only when nothing was pressed
     *)
       # uncertain, or anything the core does not recognize: the message may have gone out.
       # Record it as sent so it is never sent again by accident; keep the id reserved.
-      record_sent "$id" "$tag" uncertain "$r"
+      record_sent "$id" "$tag" uncertain "$r"; [ -z "$extra" ] || printf '%s\n' "$extra" >> "$OUT/$id.sent"
       echo "$NAME: the send for $id may or may not have gone out ($APP answered ${r:-nothing})." >&2
       echo "$NAME: Do not send it again. Run $NAME wait $id 300 (it only reads): if the reply comes, it went out and is saved. Otherwise ask the user to check the dedicated $APP window. Only if the user confirms it was not sent: clear the input, then retry $id --force and post $id." >&2
       exit 5 ;;

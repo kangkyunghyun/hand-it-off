@@ -14,9 +14,18 @@ n=0
 code_re='^(ready|opened|not-open|sent|uncertain|waiting|waiting:[a-z0-9-]+|partial|reply|busy:[a-z0-9-]+|error:[a-z0-9-]+)$'
 for mode in down up; do
 if [ "$mode" = up ]; then
+  export HIO_MUSE_MAIN_CHAT=yes   # the Muse adapter refuses everything until the user turns it on
   cat > "$tmp/osa" <<'EOF2'
 #!/bin/sh
+[ "$1" != -l ] || shift 2   # osascript -l JavaScript <script> ...
 case $(basename "$1") in
+  muse.js)
+    case $2 in
+      status) printf 'ready\nfrontmost=no\ninput=empty\n' ;;
+      preflight) printf 'ok installed\nok running\nok accessibility\nok window\nok input\nok messages\n' ;;
+      send) echo sent ;;
+      read) printf 'reply\n[result:%s]\nbody\n[end:%s]\n' "$4" "$4" ;;
+    esac ;;
   preflight.applescript) printf 'ok installed\nok running\nok automation\nok accessibility\nok main-window\nok tabbing\nok channel\nok window\n' ;;
   open.applescript) if [ "$4" = status ]; then printf 'standalone\nfrontmost=no\ninput=empty\n'; else echo already-open; fi ;;
   send.applescript) echo sent ;;

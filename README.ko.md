@@ -58,6 +58,25 @@ echo "Compare the free tiers of three public weather APIs. Table with limits and
 
 답장은 화면에 나오고 `~/.local/share/hio/outbox/<id>.md`에 저장됩니다. 명령, 종료 코드, 설정은 [docs/cli.md](docs/cli.md)에 있습니다.
 
+답을 기다리지 않고 맡기기만 하려면 `new`와 `post`를 씁니다. `echo "..." | hio new`가 id를 출력하고, `hio post <id>`는 보내고 바로 끝납니다. 답은 나중에 `hio wait <id>`로 받아 옵니다.
+
+## Muse (직접 켜야 함, 기본 채팅을 씀)
+
+Meta의 Muse에는 hio만 쓸 수 있는 대화가 따로 없습니다. 그래서 `--app muse`는 **사용자의 Muse 기본 채팅에 입력하고 그 채팅을 읽습니다**. 직접 켜기 전에는 동작하지 않습니다.
+
+```bash
+echo 'HIO_MUSE_MAIN_CHAT=yes' >> ~/.config/hio/config
+hio check --app muse
+```
+
+그 채팅에서 하는 일은 이렇습니다.
+
+- **읽기.** 손쉬운 사용(Accessibility)으로 채팅을 읽고, 클릭이나 스크롤은 하지 않습니다. 자기 요청(`[hio request <id>-<n>]` 줄)과 그 뒤에 Muse가 쓴 답만 봅니다. 요청 앞의 메시지는 코드에서 버리고 저장, 출력, 기록하지 않습니다. 요청 뒤에 온 다른 Muse 메시지("진행하고 있어요" 같은 안내, 알림)도 건너뜁니다.
+- **보내기.** Muse 입력창은 손쉬운 사용으로 채울 수 없습니다. 그래서 보낼 때마다 Muse를 1초쯤 맨 앞으로 가져와(실측 세 번 1.5~1.7초) 입력창 가운데를 클릭하고, 요청을 붙여넣고 Return을 누릅니다. 그런 다음 원래 앞에 있던 앱, 포인터 위치, 클립보드(모든 항목과 형식)를 되돌립니다.
+  - Muse가 맨 앞 앱이 아니고, 입력창이 비어 있고, 키보드와 마우스 입력이 2초 동안 없을 때만 시작합니다.
+  - 그 1초 동안 친 키는 Muse로 갈 수 있습니다. hio가 자기 입력 뒤의 사용자 입력을 알아채면 입력창을 비우고 보내지 않습니다.
+- **결과.** Muse는 답을 서식이 적용된 모양으로 보여 주므로, hio가 화면에서 마크다운을 다시 만듭니다. 제목, 목록, 표, 코드 블록은 줄, 열, 들여쓰기까지 돌아오고, 굵게와 기울임은 사라지며 링크는 `글자 (주소)` 꼴로 돌아옵니다. Muse가 일부 문자를 다르게 보여 주는 경우(`---`를 `—`로, 곧은따옴표 일부를 둥근따옴표로)에는 보이는 대로 읽습니다.
+
 ## 지원 범위
 
 macOS 전용입니다.
@@ -86,14 +105,14 @@ macOS 전용입니다.
 ## 한계
 
 - macOS 전용입니다.
-- Duet은 한국어 UI에서만 시험했고 영어 UI는 시험하지 않았습니다.
+- Duet은 한국어 UI에서만 시험했고 영어 UI는 시험하지 않았습니다. Muse도 한국어 UI에서만 시험했습니다.
 - 창보다 긴 답장은 전용 창의 메시지 목록을 스크롤해서 읽고(메인 창은 건드리지 않음), 다 읽은 뒤 목록을 맨 아래로 내려 둡니다.
 
 나머지는 [docs/limitations.md](docs/limitations.md)에 있습니다.
 
 ## 앞으로 할 일과 개발
 
-다음은 Muse 어댑터이고, MCP 서버와 Claude Code 공식 플러그인 디렉터리 등재는 나중에 합니다. 기여하거나 앱을 더하려면 [AGENTS.md](AGENTS.md)와 [docs/adapters.md](docs/adapters.md)를 봅니다.
+다음은 MCP 서버와 Claude Code 공식 플러그인 디렉터리 등재입니다. 기여하거나 앱을 더하려면 [AGENTS.md](AGENTS.md)와 [docs/adapters.md](docs/adapters.md)를 봅니다.
 
 ## 고지
 
