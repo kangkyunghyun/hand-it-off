@@ -306,4 +306,15 @@ got=$(osascript "$tmp/read.scpt" t-1 com.example.none chan "$repo/tests/fixtures
   [ "$(sed 1d <<<"$got")" = "$(cat "$repo/tests/fixtures/duet-unlabeled-code.expected")" ] || fail "unlabeled code fixture: got
 $got"; ok
 
+# headings keep their level (Duet gives AXHeadingLevel; collect.js saves it as the heading's text), and list items come
+# back as Duet shows them (the core turns them into Markdown). Records of a live reply to a public formatting test.
+got=$(osascript "$tmp/read.scpt" t-1 com.example.none chan "$repo/tests/fixtures/duet-headings-lists.records" 2>&1 | tr '\r' '\n' || true)
+[ "${got%%$'\t'*}" = reply ] && [ "$(sed 1d <<<"$got")" = "$(cat "$repo/tests/fixtures/duet-headings-lists.expected")" ] || fail "headings fixture: got
+$got"; ok
+# a heading without a known level comes back as ##
+{ rec AXStaticText "" "Claude, 10:00, 1 of 1" "[result:t-1]"; rec AXHeading "" "No level" "No level" ""; rec AXHeading "" "Seven" "Seven" "7"
+  rec AXStaticText "" "" "text"$'\n'"[end:t-1]"; } > "$tmp/records"
+got=$(osascript "$tmp/read.scpt" t-1 com.example.none chan "$tmp/records" 2>&1 | tr '\r' '\n' || true)
+grep -qx '## No level' <<<"$got" && grep -qx '## Seven' <<<"$got" || fail "heading without a level: $got"; ok
+
 echo "duet reader: all $(wc -l < "$tmp/passed" | tr -d ' ') checks passed"

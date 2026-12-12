@@ -544,4 +544,10 @@ fake ''
 help=$("$h" help); grep -q 'other: Fake app' <<<"$help" && grep -q '  duet: ' <<<"$help" || fail "help apps"; ok
 grep -q '^a1 done fake$' <<<"$("$h" status)" || fail "status"; ok
 
+# list items as Duet shows them become Markdown (Duet puts a space after a number), but not inside a code fence
+fake "read) printf 'reply\\n[result:%s]\\n# Title\\n\\t1. \\tfirst\\n\\t2.\\tsecond\\n\\t\\342\\200\\242\\tdot\\n\\140\\140\\140\\n\\t1. \\tcode stays\\n\\t\\342\\200\\242\\tcode stays\\n\\140\\140\\140\\n\\t3. \\tthird\\n[end:%s]\\n' \"\$2\" \"\$2\" ;;"
+run ask lists1 10 1 <<<"Lists"
+want=$(printf '%s\n' '# Title' '1. first' '2. second' '- dot' '```' $'\t1. \tcode stays' $'\t\342\200\242\tcode stays' '```' '3. third')
+[ "$code" = 0 ] && [ "$(sed '/^$/d' "$W/outbox/lists1.md")" = "$want" ] || fail "lists: $code $(cat "$W/outbox/lists1.md" 2>/dev/null) $out"; ok
+
 echo "core: all $pass checks passed"

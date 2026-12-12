@@ -102,6 +102,18 @@ on tableText(el)
 	return out
 end tableText
 
+-- hashes: the Markdown heading prefix for a heading level ("1" to "6"); ## when the level is missing or unknown
+on hashes(level)
+	if level is in {"1", "2", "3", "4", "5", "6"} then
+		set out to ""
+		repeat (level as integer) times
+			set out to out & "#"
+		end repeat
+		return out
+	end if
+	return "##"
+end hashes
+
 on innerText(el, depth)
 	if depth > 6 then return ""
 	set r to my attr(el, "AXRole")
@@ -450,7 +462,7 @@ on replyFrom(recs, tag)
 			end repeat
 			set body to my blankLine(body) & "```" & lang & linefeed & t & linefeed & "```" & linefeed
 		else if r is "AXHeading" then
-			set body to my blankLine(body) & "## " & v & linefeed
+			set body to my blankLine(body) & my hashes(tbl of rec) & " " & v & linefeed
 		else if r is "AXStaticText" then
 			if not my isTail(v) then set body to body & v & linefeed
 			if (my lastLine(v)) is endMark then
@@ -586,6 +598,8 @@ on run argv
 	repeat with it_ in items_
 		set el to el of it_
 		set rec to {role:my attr(el, "AXRole"), ident:my attr(el, "AXIdentifier"), desc:my attr(el, "AXDescription"), val:my attr(el, "AXValue"), tbl:"", title:my attr(el, "AXTitle")}
+		-- a heading keeps its level (1 to 6) in its text, so it comes back as #, ##, ### and so on
+		if (role of rec) is "AXHeading" then set tbl of rec to my attr(el, "AXHeadingLevel")
 		set end of recs to rec
 		if (ident of rec) is "aibo-user-bubble" then
 			-- this attempt's request (its bubble's description holds the request's first line)

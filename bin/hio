@@ -349,9 +349,11 @@ read_reply() { # read the reply once; 0 when a result or failure was saved, 1 wh
   esac
   # The core checks the markers again instead of trusting the adapter: the first non-blank line is exactly
   # this attempt's start marker, the last non-blank line is exactly its end marker, no marker of this tag stands on
-  # any other line, and no marker of another tag stands on a line of its own. Bullets ("<tab>•<tab>") become Markdown list items; trailing spaces go.
+  # any other line, and no marker of another tag stands on a line of its own. List items as Duet shows them, a tab, the
+  # bullet or number, and a tab (Duet adds a space after a number: "<tab>1. <tab>"), become Markdown list items, except
+  # inside code fences; trailing spaces go.
   tmp="$scratch/reply"
-  printf '%s\n' "${r#"$head"}" | sed -E $'s/^\t•\t/- /; s/^\t([0-9]+\\.)\t/\\1 /; s/[[:space:]]+$//' > "$tmp"
+  printf '%s\n' "${r#"$head"}" | md_lists > "$tmp"
   local verdict
   # A marker line (as save_files tells one: MARK_AWK) of another tag or attempt ([result:], [failed:], [end:]), or a
   # file section line whose name is not this attempt's (<stem>-<tag>.<ext>), means the reply was mixed with another
@@ -593,6 +595,13 @@ new_id() { # new [id] < request: write inbox/<id>.md and print the id
   { printf -- '---\nid: %s\ncreated: %s\n---\n' "$id" "$(date +%Y-%m-%dT%H:%M:%S%z)"; cat; } > "$f"
   [ "$(sed '1,4d' "$f" | tr -d '[:space:]')" != "" ] || { rm -f "$f"; die "the request is empty. Pass it on standard input."; }
   mv "$f" "$IN/$id.md"; echo "$id"
+}
+
+md_lists() { # standard input to output: Duet's list items as Markdown, outside code fences; no trailing spaces
+  awk '/^[ \t]*```/ { fence = !fence }
+    !fence && /^\t•[ \t]*\t/ { sub(/^\t•[ \t]*\t/, "- ") }
+    !fence && /^\t[0-9]+\.[ \t]*\t/ { match($0, /^\t[0-9]+\./); n = substr($0, 2, RLENGTH - 1); sub(/^\t[0-9]+\.[ \t]*\t/, ""); $0 = n " " $0 }
+    { sub(/[ \t\r]+$/, ""); print }'
 }
 
 ROOT=$(cd "$here/.." && pwd -P)   # the checkout: bin/, adapters/, skills/

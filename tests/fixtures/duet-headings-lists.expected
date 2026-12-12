@@ -1,0 +1,19 @@
+[result:t-1]
+
+# Formatting test
+
+## Numbered list
+	1. 	National weather services publish forecasts and observations that anyone can read for free.
+	2. 	Many public weather APIs offer a free tier with a daily or monthly limit on calls.
+	3. 	Historical weather records are often available as downloadable datasets for research.
+
+### Nested detail
+Public weather data usually comes from ground stations, weather balloons, radar and satellites.
+
+## Bullets
+	•	Forecast data predicts conditions such as temperature, rain and wind for the coming days.
+	•	Observation data records the conditions that were actually measured.
+
+#### Small heading
+Always check a data provider's terms before using its data in a commercial product.
+[end:t-1]
