@@ -1,4 +1,4 @@
--- Check what hand-it-off needs before it may type into Duet. Looks only: it never opens, selects, or clicks.
+-- Check what hio needs before it may type into Duet. Looks only: it never opens, selects, or clicks.
 -- Usage: osascript preflight.applescript <app bundle id> <channel name>
 -- Prints one line per check, in order: "ok <check>" or "fail <check> <detail>". A failed check that later
 -- checks depend on ends the list (for example, nothing about windows can be read without Accessibility).
@@ -171,7 +171,7 @@ on run argv
 	if mainW is missing value then return my joined(out & {"fail channel unknown"})
 	if my findChannel(mainW, chan, 0) is missing value then return my joined(out & {"fail channel"})
 	set end of out to "ok channel"
-	-- not open yet: hand-it-off opens it once with "Open in New Window"
+	-- not open yet: hio opens it once with "Open in New Window"
 	set end of out to "ok window not-open"
 	return my joined(out)
 end run

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the app-neutral core, bin/hand-it-off.
+# Tests for the app-neutral core, bin/hio.
 # The core loads only adapters bundled next to it, so the tests copy bin/ and adapters/ into a temporary folder
 # and put fake adapters into that copy's adapters/. No app is ever touched.
 # shellcheck disable=SC2015  # "test && test || fail" is intended: fail exits
@@ -7,10 +7,10 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/skill"; cp -R "$repo/bin" "$repo/adapters" "$repo/VERSION" "$tmp/skill/"
-h="$tmp/skill/bin/hand-it-off"
+h="$tmp/skill/bin/hio"
 A="$tmp/skill/adapters"
-export HAND_IT_OFF_WORKDIR="$tmp/work" HAND_IT_OFF_CONFIG="$tmp/none" HAND_IT_OFF_BUSY_POLL=0 HAND_IT_OFF_APP=fake
-W=$HAND_IT_OFF_WORKDIR
+export HIO_WORKDIR="$tmp/work" HIO_CONFIG="$tmp/none" HIO_BUSY_POLL=0 HIO_APP=fake
+W=$HIO_WORKDIR
 pass=0
 ok() { pass=$((pass + 1)); }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -171,7 +171,7 @@ fake "status) n=\$(cat $tmp/n 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/n;
 run post b1; [ "$code" = 0 ] && [ "$(cat "$tmp/n")" = 3 ] && [ "$(grep -c '^fake send' "$tmp/calls")" = 1 ] && grep -q 'fake is in use (frontmost); waiting up to' <<<"$out" || fail "gate frontmost wait: $code $out"; ok
 fake "status) printf 'ready\nfrontmost=yes\ninput=empty\n' ;;"
 : > "$tmp/calls"; echo x | "$h" new b2 >/dev/null
-set +e; out=$(HAND_IT_OFF_BUSY_WAIT=1 HAND_IT_OFF_BUSY_POLL=1 "$h" post b2 2>&1); code=$?; set -e
+set +e; out=$(HIO_BUSY_WAIT=1 HIO_BUSY_POLL=1 "$h" post b2 2>&1); code=$?; set -e
 [ "$code" = 2 ] && grep -q 'stayed in use' <<<"$out" && ! grep -q '^fake send' "$tmp/calls" && [ ! -e "$W/outbox/b2.sent" ] && [ ! -e "$W/outbox/b2.sending" ] || fail "busy timeout: $code $out"; ok
 # busy from send itself also waits and goes through the gate again
 rm -f "$tmp/n"
@@ -187,10 +187,10 @@ run post b5; [ "$code" = 0 ] && [ "$(cat "$tmp/n")" = 2 ] || fail "busy:slow sho
 rm -f "$tmp/n"
 fake "send) n=\$(cat $tmp/n 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/n; echo busy:something-new ;;"
 echo x | "$h" new b6 >/dev/null
-HAND_IT_OFF_BUSY_WAIT=2 run post b6; [ "$code" = 2 ] && [ "$(cat "$tmp/n")" = 1 ] && [ ! -e "$W/outbox/b6.sent" ] && [ ! -e "$W/outbox/b6.sending" ] || fail "unknown busy should not be retried: $code $out"; ok
+HIO_BUSY_WAIT=2 run post b6; [ "$code" = 2 ] && [ "$(cat "$tmp/n")" = 1 ] && [ ! -e "$W/outbox/b6.sent" ] && [ ! -e "$W/outbox/b6.sending" ] || fail "unknown busy should not be retried: $code $out"; ok
 fake "open) n=\$(cat $tmp/m2 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/m2; echo busy:something-new ;;"
 echo x | "$h" new b7 >/dev/null
-HAND_IT_OFF_BUSY_WAIT=2 run post b7; [ "$code" = 2 ] && [ "$(cat "$tmp/m2")" = 1 ] || fail "unknown busy from open should not be retried: $code $out"; ok
+HIO_BUSY_WAIT=2 run post b7; [ "$code" = 2 ] && [ "$(cat "$tmp/m2")" = 1 ] || fail "unknown busy from open should not be retried: $code $out"; ok
 fake ''
 # opening also waits while the app is busy
 fake "open) n=\$(cat $tmp/m 2>/dev/null || echo 0); echo \$((n + 1)) > $tmp/m; if [ \$n -lt 1 ]; then echo busy:frontmost; else echo opened; fi ;;"
@@ -235,7 +235,7 @@ fake ''
 # only bundled adapters: no setting, symlink, or odd name can load another one
 mkdir -p "$tmp/outside/evil"; printf '#!/bin/sh\necho sent\n' > "$tmp/outside/evil/adapter.sh"; chmod +x "$tmp/outside/evil/adapter.sh"
 echo x | "$h" new x1 >/dev/null
-set +e; out=$(HAND_IT_OFF_ADAPTER_DIR="$tmp/outside" "$h" post x1 --app evil 2>&1); code=$?; set -e
+set +e; out=$(HIO_ADAPTER_DIR="$tmp/outside" "$h" post x1 --app evil 2>&1); code=$?; set -e
 [ "$code" = 2 ] && grep -q 'unknown app "evil"' <<<"$out" || fail "adapter dir setting honoured: $out"; ok
 ln -s "$tmp/outside/evil" "$A/evil"
 run post x1 --app evil; [ "$code" = 2 ] && grep -q 'unknown app' <<<"$out" || fail "symlinked adapter folder loaded"; ok
@@ -273,20 +273,20 @@ echo x | "$h" new t5 >/dev/null; run post t5
 s0=$(date +%s); run wait t5 2 60; [ "$code" = 3 ] && [ $(( $(date +%s) - s0 )) -lt 10 ] || fail "limit"; ok
 
 # settings: what runs as osascript, and test-only knobs, never come from the config file
-fake "about) echo \"osa=\${HAND_IT_OFF_OSASCRIPT:-unset} poll=\${HAND_IT_OFF_BUSY_POLL:-unset}\" ;;"
-printf '%s\n' "HAND_IT_OFF_OSASCRIPT=$tmp/evil" "HAND_IT_OFF_BUSY_POLL=99" > "$tmp/config3"
-set +e; out=$(env -u HAND_IT_OFF_BUSY_POLL HAND_IT_OFF_CONFIG="$tmp/config3" "$h" check 2>&1); set -e
+fake "about) echo \"osa=\${HIO_OSASCRIPT:-unset} poll=\${HIO_BUSY_POLL:-unset}\" ;;"
+printf '%s\n' "HIO_OSASCRIPT=$tmp/evil" "HIO_BUSY_POLL=99" > "$tmp/config3"
+set +e; out=$(env -u HIO_BUSY_POLL HIO_CONFIG="$tmp/config3" "$h" check 2>&1); set -e
 grep -q 'osa=unset poll=unset' <<<"$out" || fail "config set osascript or a test knob: $out"; ok
 # settings: the config file is read, never run; the environment wins; values reach the adapter
-fake "about) echo \"channel=\${HAND_IT_OFF_FAKE_CHANNEL:-unset}\" ;;"
-printf '%s\n' "HAND_IT_OFF_FAKE_CHANNEL=\"from-config\"" "HAND_IT_OFF_WORKDIR=$tmp/work" "\$(touch $tmp/pwned)" "NOT_OURS=1" > "$tmp/config"
-set +e; out=$(HAND_IT_OFF_CONFIG="$tmp/config" "$h" check 2>&1); set -e
+fake "about) echo \"channel=\${HIO_FAKE_CHANNEL:-unset}\" ;;"
+printf '%s\n' "HIO_FAKE_CHANNEL=\"from-config\"" "HIO_WORKDIR=$tmp/work" "\$(touch $tmp/pwned)" "NOT_OURS=1" > "$tmp/config"
+set +e; out=$(HIO_CONFIG="$tmp/config" "$h" check 2>&1); set -e
 grep -q 'channel=from-config' <<<"$out" || fail "config value: $out"; ok
 [ ! -e "$tmp/pwned" ] || fail "config file was executed"; ok
-set +e; out=$(HAND_IT_OFF_FAKE_CHANNEL=from-env HAND_IT_OFF_CONFIG="$tmp/config" "$h" check 2>&1); set -e
+set +e; out=$(HIO_FAKE_CHANNEL=from-env HIO_CONFIG="$tmp/config" "$h" check 2>&1); set -e
 grep -q 'channel=from-env' <<<"$out" || fail "environment should win"; ok
-printf 'HAND_IT_OFF_APP=other\n' > "$tmp/config2"; : > "$tmp/calls"
-set +e; env -u HAND_IT_OFF_APP HAND_IT_OFF_CONFIG="$tmp/config2" "$h" open >/dev/null 2>&1; set -e
+printf 'HIO_APP=other\n' > "$tmp/config2"; : > "$tmp/calls"
+set +e; env -u HIO_APP HIO_CONFIG="$tmp/config2" "$h" open >/dev/null 2>&1; set -e
 grep -q '^other open' "$tmp/calls" || fail "default app from config"; ok
 fake ''
 
@@ -318,10 +318,10 @@ rm -f "$W/.preflight-fake"; run check
 [ "$code" = 0 ] && ! grep -q '^fake preflight' "$tmp/calls" || fail "cached pass not used: $(cat "$tmp/calls")"; ok
 # ... but changed app settings, a zero TTL, a different version, or an app error check again
 : > "$tmp/calls"; echo x | "$h" new c3 >/dev/null
-set +e; HAND_IT_OFF_FAKE_CHANNEL=other "$h" post c3 >/dev/null 2>&1; set -e
+set +e; HIO_FAKE_CHANNEL=other "$h" post c3 >/dev/null 2>&1; set -e
 grep -q '^fake preflight' "$tmp/calls" || fail "changed setting did not check again"; ok
 : > "$tmp/calls"; echo x | "$h" new c4 >/dev/null
-set +e; HAND_IT_OFF_PREFLIGHT_TTL=0 "$h" post c4 >/dev/null 2>&1; set -e
+set +e; HIO_PREFLIGHT_TTL=0 "$h" post c4 >/dev/null 2>&1; set -e
 grep -q '^fake preflight' "$tmp/calls" || fail "TTL 0 did not check again"; ok
 run check; sed -i.bak '1s/^[^ ]*/0.0.0/' "$W/.preflight-fake"; : > "$tmp/calls"; echo x | "$h" new c5 >/dev/null; run post c5
 grep -q '^fake preflight' "$tmp/calls" || fail "a different version did not check again"; ok
@@ -428,7 +428,7 @@ run ask f2 5 1 <<<"x"
 r="$W/outbox/f2.md"
 grep -q "already exists and was kept" "$r" && grep -q 'two files named b-f2-1.csv' "$r" && grep -q '^- not saved: c-f2-1.md has no' "$r" && grep -q '^never closed$' "$r" || fail "conflict list: $(cat "$r")"; ok
 # images as text: an SVG is saved as it is (with a warning for scripts and external references); a small PNG or JPEG
-# comes as base64 and is saved only if it decodes, carries the right signature, and fits HAND_IT_OFF_MAX_IMAGE_BYTES
+# comes as base64 and is saved only if it decodes, carries the right signature, and fits HIO_MAX_IMAGE_BYTES
 big=$({ printf '\211PNG\r\n\032\n'; head -c 200 /dev/zero; } | base64 | tr -d '\n')
 png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 cat > "$tmp/reply.txt" <<EOF
@@ -462,7 +462,7 @@ $png
 [end-file:notsvg-TAG.svg;base64]
 [end:TAG]
 EOF
-HAND_IT_OFF_MAX_IMAGE_BYTES=100 run ask img1 5 1 <<<"x"
+HIO_MAX_IMAGE_BYTES=100 run ask img1 5 1 <<<"x"
 [ "$code" = 0 ] || fail "images ask: $code $out"; ok
 r="$W/outbox/img1.md"
 grep -qF '<rect width="3" height="9"/>' "$W/outbox/img1/bars-img1-1.svg" && grep -q '^- saved: .*/bars-img1-1.svg ([0-9]* bytes)$' "$r" || fail "svg: $(cat "$r")"; ok
@@ -509,7 +509,7 @@ printf '[result:TAG]\n[file:a-TAG.md]\nx\n[end-file:a-TAG.md]\n[end:TAG]\n' > "$
 run ask ln1 5 1 <<<"x"
 [ -z "$(ls "$tmp/elsewhere")" ] && grep -q "^- not saved: $W/outbox/ln1 is not a folder inside" "$W/outbox/ln1.md" && [ -L "$W/outbox/ln1" ] || fail "linked outbox folder: $(cat "$W/outbox/ln1.md")"; ok
 
-# base64 size: decoded at most HAND_IT_OFF_MAX_IMAGE_BYTES; a longer section is dropped while it is read, so the
+# base64 size: decoded at most HIO_MAX_IMAGE_BYTES; a longer section is dropped while it is read, so the
 # decoder never sees more than the longest allowed base64 (here (100 + 2) / 3 * 4 + 4 = 140 characters)
 mkdir "$tmp/bin"; real64=$(command -v base64)
 printf '#!/bin/sh\ntee "%s/b64.in" | "%s" "$@"\n' "$tmp" "$real64" > "$tmp/bin/base64"; chmod +x "$tmp/bin/base64"
@@ -518,7 +518,7 @@ sizecase() { # sizecase <id> <base64 text> <saved|too large> [lines]
   { printf '[result:TAG]\n[file:s-TAG.png;base64]\n'; if [ -n "${4:-}" ]; then fold -w 76 <<<"$2"; else printf '%s\n' "$2"; fi
     printf '[end-file:s-TAG.png;base64]\n[end:TAG]\n'; } > "$tmp/reply.txt"
   rm -f "$tmp/b64.in"
-  PATH="$tmp/bin:$PATH" HAND_IT_OFF_MAX_IMAGE_BYTES=100 run ask "$1" 30 1 <<<"x"
+  PATH="$tmp/bin:$PATH" HIO_MAX_IMAGE_BYTES=100 run ask "$1" 30 1 <<<"x"
   [ "$code" = 0 ] && grep -q "s-$1-1.png.*$3" <<<"$(sed 's/(.*bytes)/saved/' "$W/outbox/$1.md")" || fail "size $1: $code $(cat "$W/outbox/$1.md")"; ok
   [ ! -e "$tmp/b64.in" ] || [ "$(wc -c < "$tmp/b64.in")" -le 140 ] || fail "size $1: the decoder got $(wc -c < "$tmp/b64.in") bytes"; ok
 }

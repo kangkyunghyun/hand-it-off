@@ -12,7 +12,7 @@ need(re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", version), "VERSION is not 
 
 # SKILL.md frontmatter (https://agentskills.io/specification)
 skills = sorted((root / "skills").glob("*/SKILL.md"))
-need([s.parent.name for s in skills] == ["hand-it-off"], "expected exactly skills/hand-it-off/SKILL.md")
+need([s.parent.name for s in skills] == ["hio"], "expected exactly skills/hio/SKILL.md")
 text = skills[0].read_text()
 need(text.startswith("---\n"), "SKILL.md must start with frontmatter")
 fm = text.split("---\n")[1]

@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# hand-it-off adapter for the Claude Duet Mac app (unofficial; not affiliated with Anthropic).
+# hio adapter for the Claude Duet Mac app (unofficial; not affiliated with Anthropic).
 # Interface: docs/adapters.md. Settings (environment only; the core exports config file values):
-#   HAND_IT_OFF_DUET_CHANNEL  dedicated Duet channel, used as its window title   default hand-it-off
-#   HAND_IT_OFF_DUET_APP_ID   Duet bundle id                                    default com.anthropic.aibo.macOS
-#   HAND_IT_OFF_OSA_TIMEOUT   seconds one AppleScript may run before it is killed  default 30, at least 20
-#   HAND_IT_OFF_OSASCRIPT     replaces osascript in tests
+#   HIO_DUET_CHANNEL  dedicated Duet channel, used as its window title   default hand-it-off
+#   HIO_DUET_APP_ID   Duet bundle id                                    default com.anthropic.aibo.macOS
+#   HIO_OSA_TIMEOUT   seconds one AppleScript may run before it is killed  default 30, at least 20
+#   HIO_OSASCRIPT     replaces osascript in tests
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
-CHANNEL=${HAND_IT_OFF_DUET_CHANNEL:-hand-it-off}
-APP_ID=${HAND_IT_OFF_DUET_APP_ID:-com.anthropic.aibo.macOS}
-OSA=${HAND_IT_OFF_OSASCRIPT:-osascript}
+CHANNEL=${HIO_DUET_CHANNEL:-hand-it-off}
+APP_ID=${HIO_DUET_APP_ID:-com.anthropic.aibo.macOS}
+OSA=${HIO_OSASCRIPT:-osascript}
 
-TIMEOUT=${HAND_IT_OFF_OSA_TIMEOUT:-30}
+TIMEOUT=${HIO_OSA_TIMEOUT:-30}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || TIMEOUT=30   # 0 or anything but a positive whole number would turn the limit off
 # At least 20 s with the real osascript: send.applescript presses only with 10 s to spare, and a shorter limit
 # would leave it no time to type and check first. (A fake osascript in tests keeps short limits.)
 MIN_TIMEOUT=20; raised=""
 if [ "$OSA" = osascript ] && [ "$TIMEOUT" -lt "$MIN_TIMEOUT" ]; then raised=$TIMEOUT; TIMEOUT=$MIN_TIMEOUT; fi
-raised_note() { [ -z "$raised" ] || printf 'HAND_IT_OFF_OSA_TIMEOUT=%s is below the minimum of %ss; using %ss' "$raised" "$MIN_TIMEOUT" "$TIMEOUT"; }
+raised_note() { [ -z "$raised" ] || printf 'HIO_OSA_TIMEOUT=%s is below the minimum of %ss; using %ss' "$raised" "$MIN_TIMEOUT" "$TIMEOUT"; }
 
 # osa <script> <args...>: run one AppleScript with a time limit. Prints its output; on the limit prints
 # error:timeout. The script runs in its own process group, and the whole group is killed when time is up.
@@ -115,7 +115,7 @@ case $cmd in
     # Everything Duet needs before anything is typed, in order. One line per check: "ok <check>" or
     # "fail <check> <what the person does next>". Looks only; the core caches a full pass for a short time.
     if [ "$OSA" = osascript ] && { [ "$(uname -s)" != Darwin ] || ! command -v osascript >/dev/null; }; then
-      echo "fail macos hand-it-off drives Mac apps; run it on macOS."; exit 0
+      echo "fail macos hio drives Mac apps; run it on macOS."; exit 0
     fi
     echo "ok macos"
     [ -z "$raised" ] || echo "ok time-limit ($(raised_note))"
@@ -127,18 +127,18 @@ case $cmd in
     printf '%s\n' "$r" | while read -r st name detail; do
       if [ "$st" = ok ]; then echo "ok $name${detail:+ ($detail)}"; continue; fi
       case $name in
-        installed) echo "fail installed Install the Claude Duet Mac app and sign in (bundle id $APP_ID; another id: set HAND_IT_OFF_DUET_APP_ID)." ;;
-        running) echo "fail running Open Claude Duet and sign in. hand-it-off never starts it for you." ;;
-        automation) echo "fail automation Allow this app to control System Events: System Settings > Privacy & Security > Automation, turn on System Events under the app that runs hand-it-off (Terminal, iTerm, or your agent app). ($detail)" ;;
-        accessibility) echo "fail accessibility Turn on Accessibility for the app that runs hand-it-off (Terminal, iTerm, or your agent app): System Settings > Privacy & Security > Accessibility. Restart that app afterwards." ;;
+        installed) echo "fail installed Install the Claude Duet Mac app and sign in (bundle id $APP_ID; another id: set HIO_DUET_APP_ID)." ;;
+        running) echo "fail running Open Claude Duet and sign in. hio never starts it for you." ;;
+        automation) echo "fail automation Allow this app to control System Events: System Settings > Privacy & Security > Automation, turn on System Events under the app that runs hio (Terminal, iTerm, or your agent app). ($detail)" ;;
+        accessibility) echo "fail accessibility Turn on Accessibility for the app that runs hio (Terminal, iTerm, or your agent app): System Settings > Privacy & Security > Accessibility. Restart that app afterwards." ;;
         main-window) echo "fail main-window Duet has no main window. Click Duet in the Dock to open it, and sign in if it asks." ;;
         tabbing) echo "fail tabbing Keep Duet from opening windows as tabs: run  defaults write $APP_ID AppleWindowTabbingMode manual  then quit and reopen Duet." ;;
-        channel) echo "fail channel Create a channel named \"$CHANNEL\" in the Duet sidebar (or set HAND_IT_OFF_DUET_CHANNEL to a channel you use only for this).${detail:+ ($detail)}" ;;
+        channel) echo "fail channel Create a channel named \"$CHANNEL\" in the Duet sidebar (or set HIO_DUET_CHANNEL to a channel you use only for this).${detail:+ ($detail)}" ;;
         window)
           case $detail in
             tabbed) echo "fail window The \"$CHANNEL\" window is attached as a tab. In that tab choose Window > Move Tab to New Window, or close the tab." ;;
             ambiguous) echo "fail window More than one Duet window is titled \"$CHANNEL\". Close the extra one." ;;
-            *) echo "fail window Could not tell the state of the \"$CHANNEL\" window. Look at Duet, then run hand-it-off check again." ;;
+            *) echo "fail window Could not tell the state of the \"$CHANNEL\" window. Look at Duet, then run hio check again." ;;
           esac ;;
         *) echo "fail $name $detail" ;;
       esac
@@ -152,9 +152,9 @@ case $cmd in
         automation) echo "this app may not control System Events, so the reply could not be read. $sent Allow it in System Settings > Privacy & Security > Automation, then wait for the reply." ;;
         accessibility) echo "Accessibility permission is missing, so the reply could not be read. $sent Enable the app that runs this command in System Settings > Privacy & Security > Accessibility, then wait for the reply." ;;
         app-not-running) echo "Duet is not running, so the reply could not be read. $sent Open Duet, then wait for the reply; it may be lost if Duet quit while answering." ;;
-        no-window) echo "Duet has no window, so the reply could not be read. $sent Click Duet in the Dock, open the \"$CHANNEL\" window (hand-it-off open --app duet), then wait for the reply." ;;
-        channel-not-found) echo "no channel named \"$CHANNEL\" in the Duet sidebar, so the reply could not be read. $sent Check HAND_IT_OFF_DUET_CHANNEL; it must be the channel the request went to." ;;
-        channel-window-not-found) echo "the window \"$CHANNEL\" is not open, so the reply could not be read. $sent Open it with: hand-it-off open --app duet, then wait for the reply." ;;
+        no-window) echo "Duet has no window, so the reply could not be read. $sent Click Duet in the Dock, open the \"$CHANNEL\" window (hio open --app duet), then wait for the reply." ;;
+        channel-not-found) echo "no channel named \"$CHANNEL\" in the Duet sidebar, so the reply could not be read. $sent Check HIO_DUET_CHANNEL; it must be the channel the request went to." ;;
+        channel-window-not-found) echo "the window \"$CHANNEL\" is not open, so the reply could not be read. $sent Open it with: hio open --app duet, then wait for the reply." ;;
         ambiguous-window) echo "more than one Duet window is titled \"$CHANNEL\", so the reply could not be read. $sent Close the extra one, then wait for the reply." ;;
         channel-tabbed) echo "the window \"$CHANNEL\" is attached as a tab, so the reply could not be read. $sent To fix it, $tab_fix; then wait for the reply." ;;
         window-state-unknown) echo "could not tell whether the window \"$CHANNEL\" is a window of its own, so the reply could not be read. $sent Look at the Duet window, then wait for the reply." ;;
@@ -171,10 +171,10 @@ case $cmd in
       error:*) "$0" explain "${1#error:}" ;;
       automation) echo "this app may not control System Events. Allow it in System Settings > Privacy & Security > Automation, then run again." ;;
       accessibility) echo "Accessibility permission is missing. Enable the app that runs this command (Terminal, iTerm, your agent app) in System Settings > Privacy & Security > Accessibility, then run again." ;;
-      app-not-running) echo "Duet is not running. Open Duet and sign in, then run again (bundle id $APP_ID; change it with HAND_IT_OFF_DUET_APP_ID)." ;;
+      app-not-running) echo "Duet is not running. Open Duet and sign in, then run again (bundle id $APP_ID; change it with HIO_DUET_APP_ID)." ;;
       no-window) echo "Duet has no window. Click Duet in the Dock to open one, then run again." ;;
-      channel-not-found) echo "no channel named \"$CHANNEL\" in the Duet sidebar. Create it once in Duet, or set HAND_IT_OFF_DUET_CHANNEL to an existing channel used only for this skill. Nothing was sent to the main conversation." ;;
-      channel-window-not-found) echo "the window \"$CHANNEL\" is not open, so nothing was sent or read (the main conversation is never used). Run: hand-it-off open --app duet" ;;
+      channel-not-found) echo "no channel named \"$CHANNEL\" in the Duet sidebar. Create it once in Duet, or set HIO_DUET_CHANNEL to an existing channel used only for this skill. Nothing was sent to the main conversation." ;;
+      channel-window-not-found) echo "the window \"$CHANNEL\" is not open, so nothing was sent or read (the main conversation is never used). Run: hio open --app duet" ;;
       ambiguous-window) echo "more than one Duet window (other than the main window) is titled \"$CHANNEL\", so nothing was sent or read. Close the extra one and run again." ;;
       channel-tabbed) echo "the window \"$CHANNEL\" is attached as a tab of another Duet window, so nothing was sent or read. To fix it, $tab_fix." ;;
       open-action-not-found|window-not-opened) echo "could not open \"$CHANNEL\" in its own window. In the Duet sidebar, right-click the channel and choose Open in New Window, then run again." ;;
@@ -185,7 +185,7 @@ case $cmd in
       mail-button-refused) echo "the button found carries an email recipient or draft marker, so it was not pressed and the typed text was cleared. Look at the Duet window." ;;
       messages-not-found) echo "the message list (identifier chat-collection-view) was not found in \"$CHANNEL\"." ;;
       window-state-unknown) echo "could not tell whether the window \"$CHANNEL\" is a window of its own or a tab, so nothing was sent or read. Look at the Duet window and run again." ;;
-      timeout) echo "a Duet script did not finish within ${TIMEOUT}s and was stopped; nothing was pressed. Check that Duet responds (HAND_IT_OFF_OSA_TIMEOUT sets the limit), then run again." ;;
+      timeout) echo "a Duet script did not finish within ${TIMEOUT}s and was stopped; nothing was pressed. Check that Duet responds (HIO_OSA_TIMEOUT sets the limit), then run again." ;;
       input-unreadable) echo "could not read the input box in \"$CHANNEL\", so nothing was typed (an unreadable box is never taken as empty). Check that Duet responds, then run again." ;;
       send-button-not-unique) echo "the \"$CHANNEL\" window's composer has more than one Send button, so none was pressed and the typed text was cleared. A Duet update may have changed the window; look at it before running again." ;;
       input-changed) echo "the text in the input box changed between typing and sending, so Send was not pressed. Someone may be typing in the \"$CHANNEL\" window. Look at it, then run again." ;;
@@ -194,8 +194,8 @@ case $cmd in
       reply-boundary) echo "a message from someone else, another request's marker, or an element that cannot be read came between the reply's start and end markers, so the reply was not saved. Duet did answer: the reply is in the \"$CHANNEL\" window." ;;
       reply-gap-up) echo "while scrolling up the \"$CHANNEL\" window to the start of the reply, it could not tell how far the list moved, so the reply was not saved. Duet did answer: the reply is in that window." ;;
       reply-gap-down) echo "the start of the reply was found, but going down the \"$CHANNEL\" window to its end, some part in between could not be seen, so the reply was not saved. Duet did answer: the reply is in that window." ;;
-      start-too-far) echo "scrolling up the \"$CHANNEL\" window to the start of the reply did not reach it in time, so the reply was not saved. Duet did answer: the reply is in that window. A higher HAND_IT_OFF_OSA_TIMEOUT gives the reader more time (it scrolls for twice that, less the time kept for scrolling back); then wait for the reply again." ;;
-      end-too-far) echo "the start of the reply was found, but scrolling down the \"$CHANNEL\" window to its end did not finish in time, so the reply was not saved. Duet did answer: the reply is in that window. A higher HAND_IT_OFF_OSA_TIMEOUT gives the reader more time; then wait for the reply again." ;;
+      start-too-far) echo "scrolling up the \"$CHANNEL\" window to the start of the reply did not reach it in time, so the reply was not saved. Duet did answer: the reply is in that window. A higher HIO_OSA_TIMEOUT gives the reader more time (it scrolls for twice that, less the time kept for scrolling back); then wait for the reply again." ;;
+      end-too-far) echo "the start of the reply was found, but scrolling down the \"$CHANNEL\" window to its end did not finish in time, so the reply was not saved. Duet did answer: the reply is in that window. A higher HIO_OSA_TIMEOUT gives the reader more time; then wait for the reply again." ;;
       scroll-up-failed) echo "the message list in the \"$CHANNEL\" window could not be scrolled up while looking for the start of the reply, so the reply was not saved. Duet did answer: the reply is in that window." ;;
       scroll-down-failed) echo "the start of the reply was found, but the message list in the \"$CHANNEL\" window could not be scrolled down to its end, so the reply was not saved. Duet did answer: the reply is in that window." ;;
       duplicate-tag) echo "two replies in the \"$CHANNEL\" window start with the same marker, so neither was saved. Duet did answer: look at the replies in that window." ;;

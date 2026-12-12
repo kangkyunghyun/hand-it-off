@@ -7,7 +7,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 printf '#!/bin/sh\necho error:app-not-running\n' > "$tmp/osa"; chmod +x "$tmp/osa"
-export HAND_IT_OFF_OSASCRIPT="$tmp/osa"
+export HIO_OSASCRIPT="$tmp/osa"
 echo request > "$tmp/msg"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 n=0

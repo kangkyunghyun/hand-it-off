@@ -1,8 +1,8 @@
 # Adapters
 
-`bin/hand-it-off` is app-neutral. Everything that depends on one agent app lives in an adapter:
+`bin/hio` is app-neutral. Everything that depends on one agent app lives in an adapter:
 `adapters/<app>/adapter.sh`, an executable that the core calls once per step.
-`<app>` is lowercase letters, digits, and `-`; the user picks it with `--app <app>` or `HAND_IT_OFF_APP`.
+`<app>` is lowercase letters, digits, and `-`; the user picks it with `--app <app>` or `HIO_APP`.
 
 The core loads only adapters bundled in this repository: a real folder `adapters/<app>/` with a real,
 executable `adapter.sh` inside the checkout. It never loads an adapter from PATH, from a setting, from a
@@ -10,11 +10,11 @@ user folder, or through a symlink. Adding an adapter therefore means a reviewed 
 
 ## How it works
 
-The user (or an agent) runs `hand-it-off ask --app <app>`. The core checks the app's setup (`preflight`), saves the request under `inbox/`, takes a reservation, opens the dedicated window (`open`), checks the app's state (`status`), types and sends the message (`send`), and then polls the reply (`read`) until it is complete. It checks the reply's markers itself and saves the body under `outbox/`, and any text files the reply carries under `outbox/<id>/` (see [Files](#files)).
+The user (or an agent) runs `hio ask --app <app>`. The core checks the app's setup (`preflight`), saves the request under `inbox/`, takes a reservation, opens the dedicated window (`open`), checks the app's state (`status`), types and sends the message (`send`), and then polls the reply (`read`) until it is complete. It checks the reply's markers itself and saves the body under `outbox/`, and any text files the reply carries under `outbox/<id>/` (see [Files](#files)).
 
 ## What the core does
 
-Before anything is sent or read, it runs `preflight` and stops with exit code 6 and the missing steps if any check fails. A full pass is cached for a short time (`HAND_IT_OFF_PREFLIGHT_TTL`) per version, app, and app settings.
+Before anything is sent or read, it runs `preflight` and stops with exit code 6 and the missing steps if any check fails. A full pass is cached for a short time (`HIO_PREFLIGHT_TTL`) per version, app, and app settings.
 
 Request ids and per-attempt tags (`<id>-<attempt>`, from a counter in `outbox/<id>.attempt` that only
 grows), the work folder and state files (`inbox/`, `outbox/`, `.sending`, `.sent`, `.done`, `.failed`),
@@ -27,8 +27,8 @@ The core does not take an adapter's word for the safety rules it can check itsel
 - After a `read`, it checks the raw reply again: the first non-blank line is exactly this attempt's start marker, the last non-blank line is exactly its end marker, no marker of this tag stands on any other line, and no marker line is another tag's marker (`[result:`, `[failed:`, `[end:`) or a file section line (`[file:`, `[end-file:`) whose name is not this attempt's. A marker line is told the same way as for files: the marker alone on its line once spaces, tabs, and table pipes around it are dropped, so also indented, as a table row, or inside a code fence. Only then does it strip the markers and save. An empty or blank body is saved as a failure, never as a result.
 - Any `send` answer other than `sent`, `busy:<reason>`, or `error:<code>` (including no answer) is treated as `uncertain`.
 
-Before calling an adapter the core exports every `HAND_IT_OFF_*` setting from the config file that is not
-already set in the environment, so an adapter reads its settings (`HAND_IT_OFF_<APP>_<KEY>`) from the
+Before calling an adapter the core exports every `HIO_*` setting from the config file that is not
+already set in the environment, so an adapter reads its settings (`HIO_<APP>_<KEY>`) from the
 environment only. Adapters keep no state of their own.
 
 ## Commands
@@ -52,7 +52,7 @@ Result codes:
 - `ready` / `opened`: the dedicated window is usable (`opened` means the adapter just opened it).
 - `not-open`: the dedicated window is not open (from `status`).
 - `sent`: the message went out and the input box is empty again.
-- `busy:<reason>`: the app is in use (for example it is the frontmost app) or too slow to press with time to spare. Nothing was pressed, and any text the adapter typed was cleared. The core retries only the reasons on its list (`busy:frontmost`, `busy:slow`) every few seconds, up to `HAND_IT_OFF_BUSY_WAIT`; any other reason stops at once. An adapter that gives up before pressing must read the input again: if it no longer holds exactly the typed text, someone may have sent it, so the answer is `uncertain`, not `busy`.
+- `busy:<reason>`: the app is in use (for example it is the frontmost app) or too slow to press with time to spare. Nothing was pressed, and any text the adapter typed was cleared. The core retries only the reasons on its list (`busy:frontmost`, `busy:slow`) every few seconds, up to `HIO_BUSY_WAIT`; any other reason stops at once. An adapter that gives up before pressing must read the input again: if it no longer holds exactly the typed text, someone may have sent it, so the answer is `uncertain`, not `busy`.
 - `error:<code>` from `send`: **only before the send button was pressed**. The core releases the reservation, so the same id can be posted again.
 - `uncertain` or `uncertain:<reason>`: the send button was pressed (or pressing was attempted), and then anything went wrong, including a timeout or a crash. The message may have gone out. The reason is for the log. The core records the id as sent with `uncertain=1` and the answer, exits with code 5, shows it in `status`, and refuses `retry` without `--force`.
 - `waiting`, `waiting:<reason>`, `partial`: no complete reply yet; the core keeps polling.
@@ -64,7 +64,7 @@ Result codes:
 An app cannot hand over a file directly without touching the user's windows, so a file comes back as text inside the reply. The template asks for it in this form, and the core, not the adapter, takes it out of the saved reply:
 
 - A text file is a section: a line `[file:<name>]`, the file's contents, and a line `[end-file:<name>]`. Blank lines around the contents, and one code fence around all of them, are dropped. The end line also counts as the last row of a table, where Markdown puts a line written right under a table.
-- An image is a section too, with `;base64` after the name (`[file:<name>;base64]` ... `[end-file:<name>;base64]`) and the file's base64 as its contents (spaces and line breaks are ignored). It is saved only if it is valid base64, starts like its type (the PNG or JPEG signature, or an `<svg` or `<?xml` tag), and is at most `HAND_IT_OFF_MAX_IMAGE_BYTES` (default 524288) after decoding; otherwise the list says why. A section longer than the base64 of that size is dropped while it is read, so it is never held whole or decoded. An `.svg` can also come as plain text, but Duet's chat refuses raw SVG markup, so the template asks for base64.
+- An image is a section too, with `;base64` after the name (`[file:<name>;base64]` ... `[end-file:<name>;base64]`) and the file's base64 as its contents (spaces and line breaks are ignored). It is saved only if it is valid base64, starts like its type (the PNG or JPEG signature, or an `<svg` or `<?xml` tag), and is at most `HIO_MAX_IMAGE_BYTES` (default 524288) after decoding; otherwise the list says why. A section longer than the base64 of that size is dropped while it is read, so it is never held whole or decoded. An `.svg` can also come as plain text, but Duet's chat refuses raw SVG markup, so the template asks for base64.
 - The core saves a section only if `<name>` is `<stem>-<tag>.<ext>` for this attempt's tag, with only letters, digits, `.`, `_`, and `-` (no folders), and the extension is `md`, `csv`, or `svg` (plain), or `svg`, `png`, `jpg`, or `jpeg` (`;base64`). An id never starts with `.`, and files are written only if `outbox/<id>` really is a folder inside `outbox/` (not a link). A section line of an older attempt or another request makes the whole reply fail the core's marker check, so nothing is saved; a section of this attempt with another extension or name stays in the result as text. A section without its end line stays too.
 - A saved `.svg` is kept as it is, but the list warns, telling the user to check it in an image viewer and not to open it in a browser, if it holds `<script>`, an `on...=` event handler, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `@import`, or an external `href`, `xlink:href`, `src`, or `url()` target. The check decodes XML entities first (`&#x68;`, `&#104;`, `&amp;#x68;`, `&colon;`, ...), ignores case, and drops tabs and line breaks. A fragment (`#id`) and an embedded PNG, JPEG, GIF, or WebP `data:` URL are internal and not reported; anything else is external, including `http:`, `https:`, `//`, relative paths, `javascript:`, and other `data:` URLs. The check is a warning, not a guarantee.
 - Files go to `outbox/<id>/<name>`. An existing file is never overwritten, and a second section with the same name in one reply is not saved.

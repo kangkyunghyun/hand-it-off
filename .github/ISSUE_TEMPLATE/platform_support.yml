@@ -7,7 +7,7 @@ body:
     attributes:
       label: Kind
       options:
-        - Target app (an app hand-it-off sends tasks to)
+        - Target app (an app hio sends tasks to)
         - Coding agent (an agent that runs the skill)
     validations:
       required: true

@@ -1,13 +1,13 @@
 # Working on this repository
 
-Rules for coding agents (and people) changing hand-it-off.
+Rules for coding agents (and people) changing hio.
 
 ## Layout
 
-- `bin/hand-it-off`: the command. App-neutral core: ids and tags, state files, waiting, polling, settings, install-skill, update.
+- `bin/hio`: the command. App-neutral core: ids and tags, state files, waiting, polling, settings, install-skill, update.
 - `adapters/<app>/adapter.sh`: everything app-specific, behind the interface in `docs/adapters.md`. `adapters/duet/` is the only real adapter; `adapters/muse/` is a placeholder.
-- `skills/hand-it-off/SKILL.md`: the skill, in the open Agent Skills format. No agent-specific fields.
-- `.claude-plugin/`, `gemini-extension.json`, `GEMINI.md`: install manifests. `install.sh`, `uninstall.sh`, `update.sh`: thin wrappers around `bin/hand-it-off`.
+- `skills/hio/SKILL.md`: the skill, in the open Agent Skills format. No agent-specific fields.
+- `.claude-plugin/`, `gemini-extension.json`, `GEMINI.md`: install manifests. `install.sh`, `uninstall.sh`, `update.sh`: thin wrappers around `bin/hio`.
 
 ## Rules
 
@@ -22,7 +22,7 @@ Rules for coding agents (and people) changing hand-it-off.
 ## Before you push
 
 ```bash
-shellcheck bin/hand-it-off install.sh uninstall.sh update.sh adapters/*/adapter.sh tests/*.sh
+shellcheck bin/hio bin/hand-it-off install.sh uninstall.sh update.sh adapters/*/adapter.sh tests/*.sh
 for t in tests/*.sh; do bash "$t"; done
 for f in adapters/*/*.applescript; do osacompile -o /tmp/x.scpt "$f"; done   # macOS only
 for f in adapters/*/*.js; do osacompile -l JavaScript -o /tmp/x.scpt "$f"; done   # macOS only

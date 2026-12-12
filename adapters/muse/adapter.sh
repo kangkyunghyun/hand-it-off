@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hand-it-off adapter for the Muse Mac app by Meta (bundle id com.meta.endo). Placeholder: not implemented yet.
+# hio adapter for the Muse Mac app by Meta (bundle id com.meta.endo). Placeholder: not implemented yet.
 # Unofficial; not affiliated with Meta. Interface: docs/adapters.md.
 set -euo pipefail
 case ${1:-} in
