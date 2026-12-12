@@ -560,4 +560,11 @@ want=$(printf '%s\n' '````' '```markdown' $'\t1. \tcode one' '```' $'\t2. \tcode
   '~~~' '```' $'\t1. \ttilde code' '~~~~' '2. after tilde' '```js' $'\t\342\200\242\tjs code' '```' '- after js')
 [ "$code" = 0 ] && [ "$(sed '/^$/d' "$W/outbox/fences1.md")" = "$want" ] || fail "fences: $code $(cat "$W/outbox/fences1.md" 2>/dev/null) $out"; ok
 
+# a fence indented with a tab (Duet indents a code block inside a list item that way) is still a fence
+printf '%s\n' '[result:TAG]' $'\t```' $'\t1. \tinside' $'\t```' $'\t2. \tafter' '[end:TAG]' > "$tmp/tabfence"
+fake "read) printf 'reply\\n'; sed \"s/TAG/\$2/g\" $tmp/tabfence ;;"
+run ask tabfence1 10 1 <<<"Tab fence"
+want=$(printf '%s\n' $'\t```' $'\t1. \tinside' $'\t```' '2. after')
+[ "$code" = 0 ] && [ "$(sed '/^$/d' "$W/outbox/tabfence1.md")" = "$want" ] || fail "tab-indented fence: $code $(cat "$W/outbox/tabfence1.md" 2>/dev/null) $out"; ok
+
 echo "core: all $pass checks passed"
