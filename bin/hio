@@ -34,19 +34,23 @@ note() { echo "$NAME: $*" >&2; }
 # work: each counts as its HIO_* name unless that is set. Its config file and work folder are moved once.
 OLD_NAME=hand-it-off OLD_VAR=HAND_IT_OFF
 
-# migrate <old> <new>: print the path to use. If <new> does not exist and <old> does, move <old> there: copy it to a
-# temporary name next to <new>, rename that into place, then remove <old>. If the copy or the rename fails, <old> is
-# left untouched and used for this run.
+# migrate <old> <new>: print the path to use. If <new> does not exist and <old> does, move <old> there: copy it into a
+# new, uniquely named temporary folder next to <new>, rename the copy into place, check that <new> matches <old>, and
+# only then remove <old>. If any step fails, <old> is left untouched and used for this run.
 migrate() {
-  local old=$1 new=$2 tmp
+  local old=$1 new=$2 tmp="" moved=0
   if [ -e "$new" ] || [ -L "$new" ] || [ ! -e "$old" ]; then printf '%s' "$new"; return 0; fi
-  tmp="$new.moving-$$"
-  if mkdir -p "$(dirname "$new")" 2>/dev/null && cp -Rp "$old" "$tmp" 2>/dev/null && mv "$tmp" "$new" 2>/dev/null; then
+  if mkdir -p "$(dirname "$new")" 2>/dev/null && tmp=$(mktemp -d "$(dirname "$new")/.$NAME-moving.XXXXXX" 2>/dev/null) &&
+    cp -Rp "$old" "$tmp/copy" 2>/dev/null && [ ! -e "$new" ] && mv "$tmp/copy" "$new" 2>/dev/null && moved=1 &&
+    diff -r "$old" "$new" >/dev/null 2>&1; then
+    rmdir "$tmp" 2>/dev/null || true
     if rm -rf "$old" 2>/dev/null; then note "moved $old to $new ($OLD_NAME is now $NAME)"
     else note "copied $old to $new ($OLD_NAME is now $NAME); $old could not be removed, so remove it yourself"; fi
     printf '%s' "$new"
   else
-    rm -rf "$tmp" 2>/dev/null || true
+    [ -z "$tmp" ] || rm -rf "$tmp" 2>/dev/null || true
+    # our copy reached <new> but does not match <old>: remove it, so the next run tries again from <old>
+    [ "$moved" = 0 ] || rm -rf "$new" 2>/dev/null || true
     note "could not move $old to $new, so $old is used for now and left as it was"
     printf '%s' "$old"
   fi

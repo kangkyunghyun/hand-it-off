@@ -45,7 +45,7 @@ To get a file back, ask for it by name in the request (for example "a Markdown t
 
 Environment variables win over `KEY=VALUE` lines in `~/.config/hio/config` (read, never executed; another path with `HIO_CONFIG`).
 
-The old names still work: `HAND_IT_OFF_*`, in the environment or the config file, counts as the `HIO_*` setting of the same name unless that is set. When neither `HIO_CONFIG` nor `HIO_WORKDIR` points somewhere else, the first run moves `~/.config/hand-it-off/config` to `~/.config/hio/config` and `~/.local/share/hand-it-off` to `~/.local/share/hio`, each only if the new path does not exist yet. It copies to a temporary name, renames that into place, and only then removes the old path; if the copy or the rename fails, the old path is left as it was and used.
+The old names still work: `HAND_IT_OFF_*`, in the environment or the config file, counts as the `HIO_*` setting of the same name unless that is set. When neither `HIO_CONFIG` nor `HIO_WORKDIR` points somewhere else, the first run moves `~/.config/hand-it-off/config` to `~/.config/hio/config` and `~/.local/share/hand-it-off` to `~/.local/share/hio`, each only if the new path does not exist yet. It copies into a new, uniquely named temporary folder next to the new path, renames the copy into place, checks that it matches the old path, and only then removes the old path; if any step fails, its copy is removed and the old path is left as it was and used.
 
 | Variable | Default |
 |---|---|
