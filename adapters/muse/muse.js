@@ -181,17 +181,19 @@ function click(src, x, y) {
 }
 // every item of the clipboard with every type and its bytes; missing counts the types whose data could not be read
 // (the clipboard then cannot be put back as it was, so send does not use it)
+// the clipboard's change count as a number (JXA hands it over as a string)
+function changes(pb) { var n = Number(ObjC.unwrap(pb.changeCount)); return isFinite(n) ? n : null; }
 function saveBoard(pb) {
-  var items = [], missing = 0, its = pb.pasteboardItems;
+  var before = changes(pb), items = [], missing = 0, its = pb.pasteboardItems;
   for (var i = 0; i < (its ? its.count : 0); i++) {
     var it = its.objectAtIndex(i), types = it.types, m = [];
-    for (var j = 0; j < types.count; j++) {
+    for (var j = 0; j < (types && !types.isNil() ? types.count : 0); j++) {
       var t = types.objectAtIndex(j), d = it.dataForType(t);
       if (d && !d.isNil()) m.push([t, d]); else missing++;
     }
     items.push(m);
   }
-  return { items: items, missing: missing };
+  return { items: items, missing: missing, before: before, after: changes(pb) };
 }
 function restoreBoard(pb, items) {
   pb.clearContents;
@@ -253,8 +255,9 @@ function send(id, file, mark, limit, dry, dir) {
   var ws = $.NSWorkspace.sharedWorkspace, prev = ws.frontmostApplication;
   var prevId = prev && !prev.isNil() ? ObjC.unwrap(prev.bundleIdentifier) : '';
   var prevAx = prev && !prev.isNil() ? $.AXUIElementCreateApplication(prev.processIdentifier) : null;
-  var pb = $.NSPasteboard.generalPasteboard, snapshot = saveBoard(pb), saved = snapshot.items, pasted = false;
+  var pb = $.NSPasteboard.generalPasteboard, snapshot = saveBoard(pb), saved = snapshot.items, touched = false, ours = null;
   // a clipboard that cannot be saved whole cannot be put back: fail before touching anything
+  if (snapshot.before !== snapshot.after) return 'error:clipboard-changed';   // copied to while being saved
   if (!S.usableBoard(snapshot)) return 'error:clipboard-unsaveable';
   var src = $.CGEventSourceCreate(1), lastEvent = 0, tookFocus = 0, pressed = false;
   var result = 'error:unexpected', fields = [];
@@ -282,7 +285,11 @@ function send(id, file, mark, limit, dry, dir) {
       delay(0.3);   // the click moves the focus from the box's frame into its text field
       if (!waitFor(focusedComposer, 1)) return 'error:focus-not-input';
       if (userMoved()) return 'busy:user-active';   // nothing typed yet
-      pb.clearContents; pb.setStringForType($(msg), $.NSPasteboardTypeString); pasted = true;
+      touched = true;   // from here on, any way out puts the clipboard back
+      pb.clearContents;
+      if (!pb.setStringForType($(msg), $.NSPasteboardTypeString)) return 'error:clipboard-write-failed';
+      ours = changes(pb);
+      if (!S.pasteAllowed(ours, changes(pb))) return 'error:clipboard-changed';
       key(src, 9, $.kCGEventFlagMaskCommand); lastEvent = now();
       var filled = waitFor(function () { var cc = composers(win); return cc.length === 1 && boxState(cc[0]) === 'text'; }, 2);
       delay(0.2);
@@ -319,9 +326,11 @@ function send(id, file, mark, limit, dry, dir) {
     result = pressed ? 'uncertain:script-error' : 'error:script-error';
   }
   // Put everything back. Each part is tried on its own, so a failure of one does not skip the other.
-  if (pasted) {
-    try { clipboard = restoreBoard(pb, saved) ? 'restored' : 'not-restored'; } catch (e) { clipboard = 'not-restored'; }
-  }
+  try {
+    var act = S.restoreAction(touched, ours, changes(pb));
+    if (act === 'restore') clipboard = restoreBoard(pb, saved) ? 'restored' : 'not-restored';
+    else if (act === 'keep-newer') clipboard = 'newer-kept';
+  } catch (e) { if (touched) clipboard = 'not-restored'; }
   if (tookFocus && prevId && prevId !== id) {
     try {
       bringFront(prevId);

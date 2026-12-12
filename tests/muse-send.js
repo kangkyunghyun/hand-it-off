@@ -27,11 +27,24 @@ eq(g({ elapsed: 21 }), 'slow', 'not enough time left');
 eq(g({ elapsed: 20 }), 'press', 'exactly enough time left');
 eq(g({ elapsed: NaN }), 'slow', 'unknown elapsed time');
 
-eq(S.usableBoard({ items: [], missing: 0 }), true, 'empty clipboard');
-eq(S.usableBoard({ items: [['a', 'b']], missing: 0 }), true, 'every type saved');
-eq(S.usableBoard({ items: [['a']], missing: 1 }), false, 'a type could not be read');
+const snap = (o) => Object.assign({ items: [['public.utf8-plain-text']], missing: 0, before: 7, after: 7 }, o);
+eq(S.usableBoard(snap({ items: [] })), true, 'empty clipboard');
+eq(S.usableBoard(snap({})), true, 'every type saved');
+eq(S.usableBoard(snap({ items: [['a', 'b'], ['c']] })), true, 'several items');
+eq(S.usableBoard(snap({ missing: 1 })), false, 'a type could not be read');
+eq(S.usableBoard(snap({ items: [[]] })), false, 'an item without types (its owner changed)');
+eq(S.usableBoard(snap({ items: [['a'], []] })), false, 'one of several items without types');
+eq(S.usableBoard(snap({ items: [null] })), false, 'an item that is nothing');
+eq(S.usableBoard(snap({ after: 8 })), false, 'copied to while being saved');
+eq(S.usableBoard(snap({ before: undefined, after: undefined })), false, 'unknown change count');
 eq(S.usableBoard(null), false, 'no snapshot');
-
+eq(S.pasteAllowed(12, 12), true, 'clipboard still holds what hio wrote');
+eq(S.pasteAllowed(12, 13), false, 'someone copied in between');
+eq(S.pasteAllowed(null, 12), false, 'hio write not known');
+eq(S.restoreAction(false, null, 5), 'none', 'never touched');
+eq(S.restoreAction(true, null, 5), 'restore', 'cleared, own write did not finish: restore');
+eq(S.restoreAction(true, 12, 12), 'restore', 'still hio content: restore');
+eq(S.restoreAction(true, 12, 14), 'keep-newer', 'someone copied after hio: keep theirs');
 const f = (o) => S.finish(Object.assign({ result: 'sent', pressed: true, clipboard: 'restored', front: 'restored', focusMs: 1606.4, extra: ['by=input-cleared'] }, o));
 eq(f({}), 'sent\nby=input-cleared\nclipboard=restored\nfront=restored\nfocus-ms=1606', 'sent, all put back');
 eq(f({ clipboard: 'not-restored' }).split('\n')[0], 'sent', 'after Return the result stays');
@@ -40,4 +53,5 @@ eq(f({ result: 'error:paste-failed', pressed: false, clipboard: 'not-restored' }
 eq(f({ result: 'busy:user-active', pressed: false, clipboard: 'not-restored' }).split('\n')[0], 'error:clipboard-not-restored', 'busy with a lost clipboard is not retried');
 eq(f({ result: 'error:paste-failed', pressed: false, front: 'not-restored' }), 'error:paste-failed\nby=input-cleared\nclipboard=restored\nfront=not-restored\nfocus-ms=1606', 'front app not back: recorded');
 eq(f({ result: 'busy:user-active', pressed: false, clipboard: 'not-used', front: 'not-needed', focusMs: null, extra: [] }), 'busy:user-active', 'nothing touched');
+eq(f({ result: 'error:clipboard-changed', pressed: false, clipboard: 'newer-kept', extra: [] }).split('\n')[0], 'error:clipboard-changed', 'newer clipboard kept is not a restore failure');
 console.log('muse send rules: ' + pass + ' checks passed');

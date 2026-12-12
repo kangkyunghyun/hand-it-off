@@ -152,6 +152,8 @@ case $cmd in
       paste-failed) echo "pasting into Muse's input box did not work, so nothing was sent (the box was cleared). Run again." ;;
       input-changed) echo "Muse's input box changed between pasting and sending, so Return was not pressed and the box was cleared. Run again." ;;
       clipboard-unsaveable) echo "the clipboard holds something hio cannot save and put back exactly (for example a file promise), so nothing was typed and the clipboard was not touched. Copy some plain text, or anything else, then run again." ;;
+      clipboard-changed) echo "the clipboard changed while hio was using it (something was copied), so nothing was pasted or sent, and the newer clipboard was kept. Run again." ;;
+      clipboard-write-failed) echo "hio could not put the request on the clipboard, so nothing was pasted or sent; the clipboard was put back. Run again." ;;
       clipboard-not-restored) echo "nothing was sent, but the clipboard could not be put back as it was; it may now hold the hio request. Copy what you need again." ;;
       paste-failed-not-cleared|input-changed-not-cleared|user-active-not-cleared|slow-not-cleared) echo "nothing was sent, but text hio pasted may still be in Muse's input box. Clear it in Muse before running again." ;;
       dry-run) echo "HIO_MUSE_DRY_RUN is set, so the message was pasted and cleared again without pressing Return; nothing was sent." ;;

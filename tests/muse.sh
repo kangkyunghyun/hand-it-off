@@ -56,7 +56,7 @@ done
 # every error and busy answer has an explanation
 for c in busy:slow busy:frontmost error:main-chat-off error:accessibility error:app-not-running error:no-window error:input-not-found \
          error:input-not-unique error:input-not-empty error:input-unreadable error:activate-failed error:focus-not-input error:paste-failed \
-         error:input-changed error:clipboard-unsaveable error:clipboard-not-restored error:paste-failed-not-cleared error:input-changed-not-cleared \
+         error:input-changed error:clipboard-unsaveable error:clipboard-changed error:clipboard-write-failed error:clipboard-not-restored error:paste-failed-not-cleared error:input-changed-not-cleared \
          error:user-active-not-cleared error:slow-not-cleared error:message-unreadable error:script-error error:timeout \
          error:duplicate-tag error:reply-split error:end-not-last error:reply-too-large error:reader-missing error:unexpected; do
   [ -n "$("$a" explain "$c")" ] || fail "no explanation for $c"; ok
