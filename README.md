@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/kangkyunghyun/hio)](https://github.com/kangkyunghyun/hio/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)](docs/support.md) [![CI](https://img.shields.io/github/actions/workflow/status/kangkyunghyun/hio/ci.yml?branch=main&label=CI)](https://github.com/kangkyunghyun/hio/actions/workflows/ci.yml)
 
-Hand tasks from your coding agent to personal agent apps like Claude Duet.
+**hio, hand it off.** Hand tasks from your coding agent to personal agent apps like Claude Duet.
 
 [![hio demo](assets/demo.gif)](assets/demo.mp4)
 
@@ -37,6 +37,16 @@ Then get Duet ready:
 4. Run `hio check --app duet`.
 
 You do not need to remember the details: `check`, and every command that would send something, lists only the steps still missing, in order, and sends nothing until they are done.
+
+## Coming from hand-it-off
+
+hio was called hand-it-off before, and existing installs keep working:
+
+- `hand-it-off` still runs `hio` with the same arguments and prints one line saying so. It will be removed in a later release.
+- `HAND_IT_OFF_*` settings still work. If both names are set, `HIO_*` wins.
+- The first run moves `~/.config/hand-it-off/config` and `~/.local/share/hand-it-off` to `~/.config/hio/config` and `~/.local/share/hio`, unless the new paths already exist. If the move fails, the old files stay where they are and are used.
+- The Duet channel is still `hand-it-off` by default, so the channel you made keeps working.
+- If you installed with `install.sh`, run `~/.hand-it-off/update.sh`, then `~/.hand-it-off/install.sh` once. It links the skill and the command as `hio` and removes the old skill links. The old GitHub address redirects here.
 
 ## Use
 

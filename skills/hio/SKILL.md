@@ -1,17 +1,17 @@
 ---
 name: hio
-description: Hands a task the user asked for to a personal agent app on this Mac (Claude Duet now; Muse by Meta planned) and brings the app's reply back into this conversation. macOS only. The hio command types the request into the app's dedicated conversation window through macOS Accessibility and saves only the one tagged reply to a local file. The user's main conversation in that app is never used. Use when the user says "hand this off", "hand it off to", "delegate this to an agent app", "send this to another agent", or names the app, for example "ask Duet", "hand this to Duet", "have Duet research this", "run this on Duet", or in Korean "넘겨", "다른 에이전트한테 맡겨", "듀엣한테 맡겨", "듀엣에 시켜", "듀엣한테 넘겨", "Duet에 맡겨", "듀엣으로 조사해". Unofficial; not affiliated with Anthropic or Meta.
+description: hio (hand it off; formerly hand-it-off) hands a task the user asked for to a personal agent app on this Mac (Claude Duet now; Muse by Meta planned) and brings the app's reply back into this conversation. macOS only. The hio command (run `hio`) types the request into the app's dedicated conversation window through macOS Accessibility and saves only the one tagged reply to a local file. The user's main conversation in that app is never used. Use when the user says "hand this off", "hand it off to", "delegate this to an agent app", "send this to another agent", or names the app, for example "ask Duet", "hand this to Duet", "have Duet research this", "run this on Duet", or in Korean "넘겨", "다른 에이전트한테 맡겨", "듀엣한테 맡겨", "듀엣에 시켜", "듀엣한테 넘겨", "Duet에 맡겨", "듀엣으로 조사해". Unofficial; not affiliated with Anthropic or Meta.
 ---
 
 # hio
 
-Hand a task the user asked for to an agent app on this Mac, wait for the app's reply, and bring the result back. This skill only carries the request and the reply. What the app does is up to the app: an app such as Claude Duet can act in the user's name through its own connectors (for example email), and this skill does not limit what the app does. Send only what the user asked to hand off.
+hio, hand it off. Hand a task the user asked for to an agent app on this Mac, wait for the app's reply, and bring the result back. This skill only carries the request and the reply. What the app does is up to the app: an app such as Claude Duet can act in the user's name through its own connectors (for example email), and this skill does not limit what the app does. Send only what the user asked to hand off.
 
 macOS only.
 
 ## Find the command
 
-Use `hio` if it is on PATH (`command -v hio`). Otherwise try `~/.hio/bin/hio` (the README's install folder). Otherwise find this skill folder's real location first, because skill folders are often symlinks: `cd -P <this skill folder> && pwd`. Then use `bin/hio` two folders above that real location (this works for a clone and for a Claude Code plugin). If none exists, tell the user to install it: https://github.com/kangkyunghyun/hio#install.
+Use `hio` if it is on PATH (`command -v hio`). Otherwise try `~/.hio/bin/hio` (the README's install folder), then `~/.hand-it-off/bin/hio` (a clone made under the old name, hand-it-off). The old command name `hand-it-off` still works and runs `hio`, but use `hio`. Otherwise find this skill folder's real location first, because skill folders are often symlinks: `cd -P <this skill folder> && pwd`. Then use `bin/hio` two folders above that real location (this works for a clone and for a Claude Code plugin). If none exists, tell the user to install it: https://github.com/kangkyunghyun/hio#quick-start. A skill added with `npx skills` holds only this file, not the command.
 
 | App | `--app` | Status |
 |---|---|---|
@@ -69,7 +69,7 @@ Before the first request in a conversation, run `hio check --app duet`. It looks
 
 ## Settings
 
-Environment variables win over `~/.config/hio/config` (`KEY=VALUE` lines, never executed; another path with `HIO_CONFIG`).
+Environment variables win over `~/.config/hio/config` (`KEY=VALUE` lines, never executed; another path with `HIO_CONFIG`). The old names still work: `HAND_IT_OFF_*` counts as the `HIO_*` setting of the same name unless that is set, and the first run moves `~/.config/hand-it-off/config` and `~/.local/share/hand-it-off` to the new paths if those do not exist yet.
 
 | Variable | Default |
 |---|---|

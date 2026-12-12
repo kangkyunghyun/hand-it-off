@@ -4,7 +4,7 @@ Rules for coding agents (and people) changing hio.
 
 ## Layout
 
-- `bin/hio`: the command. App-neutral core: ids and tags, state files, waiting, polling, settings, install-skill, update.
+- `bin/hio`: the command. App-neutral core: ids and tags, state files, waiting, polling, settings, install-skill, update. `bin/hand-it-off`: the old command name, a thin alias that runs `bin/hio`; the core also reads the old `HAND_IT_OFF_*` settings and moves the old config file and work folder (`tests/rename.sh`).
 - `adapters/<app>/adapter.sh`: everything app-specific, behind the interface in `docs/adapters.md`. `adapters/duet/` is the only real adapter; `adapters/muse/` is a placeholder.
 - `skills/hio/SKILL.md`: the skill, in the open Agent Skills format. No agent-specific fields.
 - `.claude-plugin/`, `gemini-extension.json`, `GEMINI.md`: install manifests. `install.sh`, `uninstall.sh`, `update.sh`: thin wrappers around `bin/hio`.

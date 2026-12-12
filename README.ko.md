@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/kangkyunghyun/hio)](https://github.com/kangkyunghyun/hio/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)](docs/support.md) [![CI](https://img.shields.io/github/actions/workflow/status/kangkyunghyun/hio/ci.yml?branch=main&label=CI)](https://github.com/kangkyunghyun/hio/actions/workflows/ci.yml)
 
-코딩 에이전트가 하던 일을 Claude Duet 같은 개인 에이전트 앱에 넘겨 줍니다.
+**hio, hand it off.** 코딩 에이전트가 하던 일을 Claude Duet 같은 개인 에이전트 앱에 넘겨 줍니다.
 
 [![hio 데모](assets/demo.gif)](assets/demo.mp4)
 
@@ -37,6 +37,16 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 4. `hio check --app duet`을 실행합니다.
 
 세부 사항은 외우지 않아도 됩니다. `check`와 무언가를 보내는 모든 명령이 아직 빠진 단계만 순서대로 알려 주고, 다 될 때까지 아무것도 보내지 않습니다.
+
+## hand-it-off에서 옮겨 오는 경우
+
+hio의 예전 이름은 hand-it-off이고, 이미 설치한 것은 그대로 동작합니다.
+
+- `hand-it-off` 명령은 같은 인자로 `hio`를 실행하고, 그렇다고 한 줄 알려 줍니다. 이 이름은 나중 릴리스에서 없앱니다.
+- `HAND_IT_OFF_*` 설정도 그대로 읽습니다. 두 이름이 다 있으면 `HIO_*`가 이깁니다.
+- 처음 실행할 때 `~/.config/hand-it-off/config`와 `~/.local/share/hand-it-off`를 `~/.config/hio/config`와 `~/.local/share/hio`로 옮깁니다. 새 경로가 이미 있으면 옮기지 않습니다. 옮기다 실패하면 옛 파일은 그 자리에 두고 그것을 씁니다.
+- Duet 채널 기본값은 여전히 `hand-it-off`라서 만들어 둔 채널을 그대로 씁니다.
+- `install.sh`로 설치했다면 `~/.hand-it-off/update.sh`를 실행한 뒤 `~/.hand-it-off/install.sh`를 한 번 실행합니다. 스킬과 명령을 `hio` 이름으로 링크하고 옛 스킬 링크를 지웁니다. 옛 GitHub 주소는 새 주소로 넘어옵니다.
 
 ## 쓰는 법
 

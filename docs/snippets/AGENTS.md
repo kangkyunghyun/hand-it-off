@@ -2,7 +2,7 @@
      Use it for agents that do not load SKILL.md skills. Requires the hio command on PATH
      (./install.sh does that) or the full path to bin/hio in a clone. -->
 
-## Handing tasks to an agent app (hio)
+## Handing tasks to an agent app (hio, hand it off)
 
 When the user asks to hand a task off to an agent app on this Mac (for example "ask Duet", "hand this to Duet"):
 

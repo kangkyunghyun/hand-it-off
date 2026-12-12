@@ -16,6 +16,8 @@ hio update [--check]               fast-forward the checkout
 hio version
 ```
 
+`hand-it-off` is the old name of this command. It still runs `hio` with the same arguments, prints one line to standard error saying so, and will be removed in a later release.
+
 Every command takes `--app <app>` (default `HIO_APP`, else `duet`). `wait` uses the app the id was sent to. Replies are saved to `~/.local/share/hio/outbox/<id>.md`, and `outbox/<id>.read` records how the reply was read (for Duet, how many messages were joined and their headers, the scroll steps, and whether the window went back to the bottom) and its size, or, after a read that failed, the error with the same fields.
 
 ## Files
@@ -42,6 +44,8 @@ To get a file back, ask for it by name in the request (for example "a Markdown t
 ## Settings
 
 Environment variables win over `KEY=VALUE` lines in `~/.config/hio/config` (read, never executed; another path with `HIO_CONFIG`).
+
+The old names still work: `HAND_IT_OFF_*`, in the environment or the config file, counts as the `HIO_*` setting of the same name unless that is set. When neither `HIO_CONFIG` nor `HIO_WORKDIR` points somewhere else, the first run moves `~/.config/hand-it-off/config` to `~/.config/hio/config` and `~/.local/share/hand-it-off` to `~/.local/share/hio`, each only if the new path does not exist yet. It copies to a temporary name, renames that into place, and only then removes the old path; if the copy or the rename fails, the old path is left as it was and used.
 
 | Variable | Default |
 |---|---|
