@@ -41,6 +41,13 @@ function str(e, n) {
   const o = ObjC.unwrap(ObjC.castRefToObject(v));
   return typeof o === 'string' ? o : '';
 }
+// a heading's level, 1 to 6, as text; empty when Duet does not give one
+function headingLevel(e) {
+  const v = attr(e, 'AXHeadingLevel');
+  if (!v) return '';
+  const o = ObjC.unwrap(ObjC.castRefToObject(v));
+  return typeof o === 'number' && o >= 1 && o <= 6 ? String(o) : '';
+}
 function arr(e, n) {
   const v = attr(e, n);
   if (!v) return [];
@@ -106,7 +113,8 @@ function record(e) {
     // a code block is a scroll area around a text area that holds the code as it is
     const code = arr(e, 'AXChildren').filter(k => str(k, 'AXRole') === 'AXTextArea')[0];
     if (code) { role = 'AXCodeBlock'; text = str(code, 'AXValue'); } else text = tableText(e);
-  } else if (['AXStaticText', 'AXHeading', 'AXButton'].indexOf(role) < 0) text = innerText(e, 0);
+  } else if (role === 'AXHeading') text = headingLevel(e);   // read.applescript turns it into #, ##, ...
+  else if (['AXStaticText', 'AXButton'].indexOf(role) < 0) text = innerText(e, 0);
   return { role, ident: str(e, 'AXIdentifier'), desc: str(e, 'AXDescription'), val: str(e, 'AXValue'), text, title: str(e, 'AXTitle') };
 }
 

@@ -544,4 +544,27 @@ fake ''
 help=$("$h" help); grep -q 'other: Fake app' <<<"$help" && grep -q '  duet: ' <<<"$help" || fail "help apps"; ok
 grep -q '^a1 done fake$' <<<"$("$h" status)" || fail "status"; ok
 
+# list items as Duet shows them become Markdown (Duet puts a space after a number), but not inside a code fence
+fake "read) printf 'reply\\n[result:%s]\\n# Title\\n\\t1. \\tfirst\\n\\t2.\\tsecond\\n\\t\\342\\200\\242\\tdot\\n\\140\\140\\140\\n\\t1. \\tcode stays\\n\\t\\342\\200\\242\\tcode stays\\n\\140\\140\\140\\n\\t3. \\tthird\\n[end:%s]\\n' \"\$2\" \"\$2\" ;;"
+run ask lists1 10 1 <<<"Lists"
+want=$(printf '%s\n' '# Title' '1. first' '2. second' '- dot' '```' $'\t1. \tcode stays' $'\t\342\200\242\tcode stays' '```' '3. third')
+[ "$code" = 0 ] && [ "$(sed '/^$/d' "$W/outbox/lists1.md")" = "$want" ] || fail "lists: $code $(cat "$W/outbox/lists1.md" 2>/dev/null) $out"; ok
+
+# fences close as in CommonMark: same character, at least as long, nothing after it. A ``` line inside a ```` fence and
+# a ``` line inside a ~~~ fence do not close it, so the list-like code lines after them stay as they are.
+printf '%s\n' '[result:TAG]' '````' '```markdown' $'\t1. \tcode one' '```' $'\t2. \tcode two' '````' $'\t1. \tafter four' \
+  '~~~' '```' $'\t1. \ttilde code' '~~~~' $'\t2. \tafter tilde' '```js' $'\t\342\200\242\tjs code' '``` ' $'\t\342\200\242\tafter js' '[end:TAG]' > "$tmp/fences"
+fake "read) printf 'reply\\n'; sed \"s/TAG/\$2/g\" $tmp/fences ;;"
+run ask fences1 10 1 <<<"Fences"
+want=$(printf '%s\n' '````' '```markdown' $'\t1. \tcode one' '```' $'\t2. \tcode two' '````' '1. after four' \
+  '~~~' '```' $'\t1. \ttilde code' '~~~~' '2. after tilde' '```js' $'\t\342\200\242\tjs code' '```' '- after js')
+[ "$code" = 0 ] && [ "$(sed '/^$/d' "$W/outbox/fences1.md")" = "$want" ] || fail "fences: $code $(cat "$W/outbox/fences1.md" 2>/dev/null) $out"; ok
+
+# a fence indented with a tab (Duet indents a code block inside a list item that way) is still a fence
+printf '%s\n' '[result:TAG]' $'\t```' $'\t1. \tinside' $'\t```' $'\t2. \tafter' '[end:TAG]' > "$tmp/tabfence"
+fake "read) printf 'reply\\n'; sed \"s/TAG/\$2/g\" $tmp/tabfence ;;"
+run ask tabfence1 10 1 <<<"Tab fence"
+want=$(printf '%s\n' $'\t```' $'\t1. \tinside' $'\t```' '2. after')
+[ "$code" = 0 ] && [ "$(sed '/^$/d' "$W/outbox/tabfence1.md")" = "$want" ] || fail "tab-indented fence: $code $(cat "$W/outbox/tabfence1.md" 2>/dev/null) $out"; ok
+
 echo "core: all $pass checks passed"

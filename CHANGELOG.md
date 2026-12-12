@@ -11,6 +11,11 @@ When you change README.md, change README.ko.md in the same commit (see AGENTS.md
 - Renamed to hio (hio, hand it off). The command is `hio`, the skill is `hio`, settings are `HIO_*`, the config file is `~/.config/hio/config`, the work folder is `~/.local/share/hio`, and the suggested clone folder is `~/.hio`. The repository moved to `kangkyunghyun/hio`; the old address redirects.
 - The Claude Code plugin and the Gemini CLI extension are named `hio`.
 
+### Fixed
+
+- Duet: headings keep their level. The reader takes it from the heading's `AXHeadingLevel` and writes `#` to `######`; before, every heading came back as `##`. A heading without a known level still comes back as `##`.
+- Numbered list items came back with their tabs (`<tab>1. <tab>item`) because Duet puts a space after the number. List items with a bullet or a number, with or without that space, now become Markdown list items (`- item`, `1. item`). Lines inside code fences are left as they are; a fence closes only on a line of the same character (backticks or tildes), at least as long as the one that opened it, with nothing after it.
+
 ### Kept for existing installs
 
 - `hand-it-off` still runs `hio` with the same arguments and prints one line saying so. It will be removed in a later release.

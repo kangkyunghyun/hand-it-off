@@ -1,0 +1,10 @@
+AXStaticText		Claude, 21:55, 1개 중 1번째	[result:t-1]		
+AXHeading		Formatting test	Formatting test	1	
+AXHeading		Numbered list	Numbered list	2	
+AXStaticText			\t1. \tNational weather services publish forecasts and observations that anyone can read for free.\n\t2. \tMany public weather APIs offer a free tier with a daily or monthly limit on calls.\n\t3. \tHistorical weather records are often available as downloadable datasets for research.		
+AXHeading		Nested detail	Nested detail	3	
+AXStaticText			Public weather data usually comes from ground stations, weather balloons, radar and satellites.		
+AXHeading		Bullets	Bullets	2	
+AXStaticText			\t•\tForecast data predicts conditions such as temperature, rain and wind for the coming days.\n\t•\tObservation data records the conditions that were actually measured.		
+AXHeading		Small heading	Small heading	4	
+AXStaticText			Always check a data provider's terms before using its data in a commercial product.\n[end:t-1]		
