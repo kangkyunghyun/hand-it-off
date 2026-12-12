@@ -5,7 +5,7 @@ macOS only.
 | | Name | Status | Skill folder or method | Docs | Checked |
 |---|---|---|---|---|---|
 | Target app | Claude Duet | supported | `--app duet` | | Ran on the test Mac |
-| Target app | Muse by Meta | planned | `--app muse` answers "not implemented yet" | | |
+| Target app | Muse by Meta | supported, opt-in | `--app muse` with `HIO_MUSE_MAIN_CHAT=yes`; types into and reads the user's main Muse chat | | Ran on the test Mac (Muse 16.0, Korean UI) |
 | Coding agent | Claude Code | supported | `~/.claude/skills`, or the plugin | [skills](https://code.claude.com/docs/en/skills), [plugin marketplaces](https://code.claude.com/docs/en/plugins/create-marketplace) | Plugin installed from this repo; skill listed by `claude plugin details` |
 | Coding agent | Codex | supported | `~/.agents/skills` | [Codex skills](https://learn.chatgpt.com/docs/build-skills) | Ran on the test Mac (`codex exec`) |
 | Coding agent | Antigravity CLI (`agy`) | supported | `~/.gemini/config/skills` | [Antigravity skills](https://antigravity.google/docs/skills) | Ran on the test Mac (`agy -p`) |

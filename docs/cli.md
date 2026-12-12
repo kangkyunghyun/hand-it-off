@@ -18,7 +18,7 @@ hio version
 
 `hand-it-off` is the old name of this command. It still runs `hio` with the same arguments, prints one line to standard error saying so, and will be removed in a later release.
 
-Every command takes `--app <app>` (default `HIO_APP`, else `duet`). `wait` uses the app the id was sent to. Replies are saved to `~/.local/share/hio/outbox/<id>.md`, and `outbox/<id>.read` records how the reply was read (for Duet, how many messages were joined and their headers, the scroll steps, and whether the window went back to the bottom) and its size, or, after a read that failed, the error with the same fields.
+Every command takes `--app <app>` (default `HIO_APP`, else `duet`). To hand a task over without waiting, run `new` and then `post`; `wait` reads the reply later. `wait` uses the app the id was sent to. Replies are saved to `~/.local/share/hio/outbox/<id>.md`, and `outbox/<id>.read` records how the reply was read (for Duet, how many messages were joined and their headers, the scroll steps, and whether the window went back to the bottom) and its size, or, after a read that failed, the error with the same fields.
 
 ## Files
 
@@ -26,7 +26,7 @@ To get a file back, ask for it by name in the request (for example "a Markdown t
 
 ## Setup check
 
-`ask`, `post`, `open`, and `wait` (while a reply is pending) first check, in order: macOS, the app installed, the app running, Automation permission for System Events, Accessibility permission, the app's main window (signed in), window tabbing set to manual, the dedicated channel, and its window. If anything is missing, nothing is sent or read: the command prints only the missing steps, numbered, and exits 6. A full pass is remembered for `HIO_PREFLIGHT_TTL` seconds (default 600) per version, app, and app settings; any failure or app error checks again. `check` always checks and shows every line.
+`ask`, `post`, `open`, and `wait` (while a reply is pending) first check, in order: macOS, the app installed, the app running, Automation permission for System Events, Accessibility permission, the app's main window (signed in), window tabbing set to manual, the dedicated channel, and its window. For Muse: macOS, `HIO_MUSE_MAIN_CHAT=yes`, Muse installed and running, Accessibility permission, Muse's chat window, its input box (English or Korean labels), and its message list. If anything is missing, nothing is sent or read: the command prints only the missing steps, numbered, and exits 6. A full pass is remembered for `HIO_PREFLIGHT_TTL` seconds (default 600) per version, app, and app settings; any failure or app error checks again. `check` always checks and shows every line.
 
 ## Exit codes
 
@@ -56,4 +56,6 @@ The old names still work: `HAND_IT_OFF_*`, in the environment or the config file
 | `HIO_PREFLIGHT_TTL` | `600` seconds a passed setup check is remembered |
 | `HIO_DUET_CHANNEL` | `hand-it-off` |
 | `HIO_DUET_APP_ID` | `com.anthropic.aibo.macOS` |
+| `HIO_MUSE_MAIN_CHAT` | unset (off). Exactly `yes` lets `--app muse` type into and read your main Muse chat; see [Muse](../README.md#muse-opt-in-uses-your-main-chat) |
+| `HIO_MUSE_APP_ID` | `com.meta.endo` |
 | `HIO_OSA_TIMEOUT` | `30` seconds per AppleScript call; at least 20 (a smaller value is raised to 20, and `check` says so) |
