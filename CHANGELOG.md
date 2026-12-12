@@ -6,6 +6,8 @@ When you change README.md, change README.ko.md in the same commit (see AGENTS.md
 
 ## Unreleased
 
+## 0.2.0 (2026-12-12)
+
 ### Changed
 
 - Renamed to hio (hio, hand it off). The command is `hio`, the skill is `hio`, settings are `HIO_*`, the config file is `~/.config/hio/config`, the work folder is `~/.local/share/hio`, and the suggested clone folder is `~/.hio`. The repository moved to `kangkyunghyun/hio`; the old address redirects.
